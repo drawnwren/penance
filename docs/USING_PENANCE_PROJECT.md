@@ -192,6 +192,18 @@ flowchart LR
   expressions --> catBuild
 ```
 
+## Generating the first lock
+
+For an unlocked component project, set `includeRepent = true` and supply
+`compiler` and `index-state`. Export `project.devShells.default` as the
+flake's default shell. Run `nix develop -c repent` from the Cabal project
+root and add the generated lock and Hackage expressions to Git. The
+bootstrap shell has the compiler, Cabal and solver but no package-specific
+shells. Without `includeRepent` the unlocked shell set remains empty.
+
+On evaluators without the Wasm planner, only export project packages once
+`penance.lock` exists. See the README for a complete conditional export.
+
 ## Outputs
 
 - `packages.<package>.components.<component>` contains each local build.

@@ -28,7 +28,7 @@ Add Penance as a flake input, expose a project, and commit the generated lock:
 
 ```nix
 {
-  inputs.penance.url = "github:OWNER/penance";
+  inputs.penance.url = "github:drawnwren/penance";
   inputs.nixpkgs.follows = "penance/nixpkgs";
 
   outputs = { nixpkgs, penance, ... }:
@@ -37,14 +37,20 @@ Add Penance as a flake input, expose a project, and commit the generated lock:
       forAllSystems = nixpkgs.lib.genAttrs systems;
       projectFor = system: penance.lib.${system}.penanceProject {
         src = ./.;
+        compiler = "ghc-9.10.3";
+        index-state = "2026-04-01T00:00:00Z";
         mode = "component";
         hackageNix = ./nix/penance-hackage;
         includeRepent = true;
         contentAddressed = false;
       };
     in {
-      packages = forAllSystems (system: (projectFor system).packages);
-      devShells = forAllSystems (system: (projectFor system).devShells.packages);
+      packages = forAllSystems (system:
+        nixpkgs.lib.optionalAttrs (builtins.pathExists ./penance.lock)
+          (projectFor system).packages);
+      devShells = forAllSystems (system: let
+        shells = (projectFor system).devShells;
+      in shells.packages // { inherit (shells) default; });
     };
 }
 ```
@@ -53,7 +59,7 @@ Add Penance as a flake input, expose a project, and commit the generated lock:
 nix develop
 repent
 git add penance.lock nix/penance-hackage
-nix build
+nix build .#my-library  # replace with your Cabal library name
 ```
 
 `repent` runs Cabal's solver outside Nix evaluation, writes a canonical
