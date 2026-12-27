@@ -138,6 +138,43 @@ forAllSystems (
           grep -q 'penance-wasm-planner: tests passed' "$logs/penance-planner-0.1.0.0-wasm-planner-tests.log"
           touch "$out"
         '';
+    first-lock-shell =
+      let
+        args = {
+          src = ../../tests/fixtures/simple-lib;
+          lockFile = "absent.lock";
+          compiler = "ghc-9.10.3";
+          index-state = "2026-04-01T00:00:00Z";
+        };
+        project = self.lib.${system}.penanceProject;
+        unlocked = project (args // { includeRepent = true; });
+        shell = unlocked.devShells.default;
+        locked = project { inherit (args) src; };
+      in
+      assert (project args).devShells == { };
+      assert unlocked.devShells.packages == { };
+      assert !unlocked.capabilities.lockEvaluation;
+      assert locked.devShells.packages ? simple-lib;
+      assert locked.devShells.default ? PENANCE_LOCK_SCHEMA;
+      pkgs.runCommand "penance-first-lock-shell"
+        {
+          inherit (shell) nativeBuildInputs PENANCE_COMPILER PENANCE_GHC_PKG PENANCE_INDEX_STATE;
+          inherit (pkgs) jq;
+        }
+        ''
+          export HOME="$TMPDIR"
+          mkdir project
+          cd project
+          cp -R ${args.src}/{cabal.project,simple-lib.cabal,src} .
+          test ! -e penance.lock
+          test "ghc-$(ghc --numeric-version)" = "$PENANCE_COMPILER"
+          repent
+          "$jq/bin/jq" -e --arg ghc "$PENANCE_COMPILER" --arg state "$PENANCE_INDEX_STATE" '
+            .compiler == $ghc and .indexState == $state and
+            [.packages[].name] == ["simple-lib"]
+          ' penance.lock
+          cp penance.lock "$out"
+        '';
     repent-lock-proof = self.packages.${system}.repentBench;
     c-sources = self.packages.${system}.penanceCSources;
     dependency-inputs = self.packages.${system}.penanceDependencyInputs;

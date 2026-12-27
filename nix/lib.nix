@@ -1594,6 +1594,33 @@ in
                 dependencyOptions
                 lock;
           }
+        else if mode == "component" && !hasLock && includeRepent && repent != null then
+          let
+            hpkgs = compilerPackagesFor projectCompiler;
+          in
+          {
+            # The first solve has no dependency projection or package shells yet.
+            default = pkgs.mkShell (
+              {
+                packages = [
+                  hpkgs.ghc
+                  pkgs.cabal-install
+                  repent
+                ]
+                ++ nativeBuildInputs
+                ++ runtimeInputs;
+                inherit buildInputs;
+                PENANCE_COMPILER = projectCompiler;
+                PENANCE_GHC_PKG = "${hpkgs.ghc}/bin/ghc-pkg";
+                PENANCE_INDEX_STATE = projectIndexState;
+              }
+              // lib.optionalAttrs (packageSet != null) {
+                PENANCE_PACKAGE_SET = toString packageSet.__penance.source;
+              }
+              // runtimeEnvironment
+            );
+            packages = { };
+          }
         else
           { };
       apps = { };
