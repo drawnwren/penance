@@ -1,0 +1,40 @@
+cabal-version: 3.8
+name: app
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+library
+  exposed-modules: App.Plain, App.Splice, App.State
+  hs-source-dirs: src
+  build-depends:
+    base >=4.20 && <5,
+    StateVar ==1.2.2,
+    render,
+    render:names
+  default-language: Haskell2010
+
+executable app
+  main-is: Main.hs
+  hs-source-dirs: exe
+  build-depends: base >=4.20 && <5, app
+  default-language: Haskell2010
+
+-- Compiler settings that differ from the library's.
+executable app-strict
+  main-is: Main.hs
+  hs-source-dirs: exe
+  build-depends: base >=4.20 && <5, app
+  default-extensions: StrictData
+  ghc-options: -Wall
+  default-language: GHC2021
+
+-- C code of its own, a native library, and a renamed module.
+executable app-c
+  main-is: MainC.hs
+  hs-source-dirs: exe
+  c-sources: cbits/answer.c
+  extra-libraries: z
+  build-depends: base >=4.20 && <5, render
+  mixins: render (Render as Renamed)
+  default-language: Haskell2010

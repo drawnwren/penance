@@ -13,24 +13,27 @@ close, and the migration plan for getting from here to the Penance design.
 Current status: prototype, not production architecture.
 
 The checkout lowers `penance.lock` and the project's `.cabal` files with a Wasm
-planner and builds real component derivations from the result. In place, or
-still needed at scale:
+planner and builds real component derivations from the result. In place:
 
-- a schema-3 lock-driven unit builder for ordinary local components and the
-  StateVar external sdist fixture, including content-addressed split
-  `iface`/`out` outputs for ordinary local units and per-unit external package
-  DB slices; external resolution retains Cabal unit IDs, flags, edges, and
-  Backpack instantiation metadata without package-level coalescing
-- experimental production module `.drv` emission through
-  `nix derivation add`; the architecture suite exercises `ghc -M`, per-module
-  GHC compile steps, and exact rebuild-event cutoff fixtures
-- no content-addressed split builder yet for Hackage, Backpack, or
-  module-granular units
-- only prototype Backpack graph artifacts, not Cabal-accurate unit nodes
-- a lock-derived composed-package-DB dev shell for the benchmark fixture, but
-  not the Backpack HLS projection; no production MSC bundle tool or SSH-backed
-  warp device loop; the architecture suite currently exercises file-cache
-  bundle and local hot-swap targets
+- a schema-3 lock that keeps Cabal unit IDs, flags, edges, and Backpack
+  instantiations
+- content-addressed local components with split `iface`/`out` outputs, including
+  sublibraries, layers of indefinite Backpack libraries, their instantiations,
+  modules made by `alex`, `happy`, `hsc2hs`, `c2hs` and Cabal, and packages with
+  a `configure` script or a custom `Setup.hs`
+- hash-pinned Hackage packages, each built whole and sliced into per-unit
+  package databases
+- experimental module mode through `penanceProject`: one derivation per module
+  for programs, with other libraries as dependencies
+- lock-derived development shells, and `repent projection` for Backpack projects
+  in HLS and `multi-repl`
+
+Not in place:
+
+- per-unit choice between module and component mode
+- foreign libraries, and `build-type: Hooks` or `Make`
+- production MSC bundles and an SSH-backed warp loop; the architecture suite
+  exercises file-cache bundle and local hot-swap targets
 
 Stack project translation is not part of the Penance product target. Cabal is
 the solver of record because the target architecture depends on Backpack-aware
@@ -64,9 +67,9 @@ Every implementation change must preserve these rules.
    dynamic derivations, and realisations are build-farm concerns.
 7. Planner output is deterministic: sorted maps, canonical JSON, no clocks,
    hostnames, or ambient environment.
-8. Experimental features have kill switches using the same lockfile:
-   `granularity = "module" | "unit"` and
-   `addressing = "ca" | "input"`.
+8. Experimental features have kill switches using the same lockfile. Today that
+   is `mode = "module" | "component"` for a whole project. There is no switch
+   back to input-addressed outputs: component builds need `ca-derivations`.
 9. Secrets never enter derivations. Bundle signing is a CI/post-build operation.
 10. Haskell sources are minimal filesets. Large non-Haskell trees, including
     VHDL, must not enter Haskell derivation inputs.
@@ -138,29 +141,27 @@ Unit builder:
 - builds any unit as one derivation
 - is the fallback for all units
 - is the only path for Hackage and Backpack units
-- drives Cabal `Setup configure/build/install/register`
-- passes exact dependencies and Cabal-compatible `--cid`
-- passes `--instantiate-with` for Backpack instantiations
-- emits `iface` and `out` outputs; the current ordinary-unit path builds real
-  native interfaces and canonicalizes them with the shared GHC-Wasm tool
+- calls GHC and `ghc-pkg` directly for local units, with Cabal's unit IDs;
+  Hackage packages go through nixpkgs' Haskell builder
+- passes `-instantiated-with` for Backpack instantiations
+- emits `iface` and `out` outputs for local units; it builds real native
+  interfaces and canonicalizes them with the shared GHC-Wasm tool
 
 Module planner:
 
-- applies only to local, ordinary, Simple-build units selected for
-  `granularity = "module"`
+- applies only to local, ordinary programs of a project with `mode = "module"`,
+  and the library of the same package
 - is itself a planner derivation requiring `recursive-nix`
 - discovers the module DAG at build time
 - emits a real object derivation and a GHC-Wasm interface-canonicalizer
   derivation per needed module with `nix derivation add`
-- emits an assemble/link derivation whose outputs match the unit builder
+- emits a derivation that links the program
 - is consumed through `builtins.outputOf`
 
 The module planner starts with the Penance mechanism: `ghc -M` against the
 unit's package DB, conservative Template Haskell classification, per-file CA
-source paths, and deterministic JSON derivation emission. Hard cases that the
-planner cannot model safely, such as complicated `hs-boot`, plugins, generated
-sources, or custom `Setup.hs`, must demote to unit granularity until explicitly
-supported.
+source paths, and deterministic JSON derivation emission; see
+[Module backend](MODULE_BACKEND.md).
 
 ### 4. Backpack Model
 
@@ -174,12 +175,12 @@ not decorations on packages.
 - Implementation body edits should not rebuild instantiations when exported
   interfaces are unchanged.
 - Signature edits should rebuild the indefinite unit and its instantiations.
-- The HLS workflow for indefinite units uses a generated projection based on
-  default instantiations, while CI keeps the real indefinite typecheck honest.
+- The HLS workflow for indefinite units uses a generated projection with one
+  ordinary package per instantiation, while CI keeps the real indefinite typecheck honest.
 
-Cabal's `ElaboratedInstallPlan`, `OpenUnitId`, `ModuleSubst`,
-and `hashModuleSubst` are the source of truth for final unit IDs and
-substitutions.
+Cabal is the source of truth for unit IDs. Its `plan.json` does not list
+substitutions, so Penance derives them from `mixins` and accepts one only if
+Cabal's own hash of it is a unit in the plan. See [Backpack](BACKPACK.md).
 
 ### 5. Dev Shell
 
@@ -215,13 +216,11 @@ after the static unit builder path is working.
 
 | Deficiency | Consequence | Remedy | Exit criterion |
 |---|---|---|---|
-| Planner emits `*.drv.plan.json`, not `.drv` files | Builds cannot exercise dynamic derivations or cutoff | Implement `nix derivation add` emission and `builtins.outputOf` consumption | Probe chain builds from planner to child drv to assemble drv |
-| CA `iface`/`out` split is only proven for ordinary lock-backed local units | Hackage, Backpack, and module-granular paths can still rebuild more than necessary | Extend the split builder contract to the remaining unit classes | Body-only edits cut off downstream compiles across each supported unit class |
-| Module backend does not build modules | Incremental rebuild promise is untested | Add planner derivation, per-module drvs, and assemble drv | 30-module fixture rebuilds one module plus assemble on body edit |
-| Backpack data is prototype-level | Instantiation rebuild scope may be wrong | Lock indefinite and instantiation units from Cabal internals | Backpack matrix passes: impl body, impl interface, and hsig edits rebuild only expected nodes |
-| Dev shell lacks Backpack projection | Ordinary local development can use a composed package DB, but Backpack-heavy HLS and multi-repl workflows are not represented | Generate HLS/multi-repl projection from lock units after Backpack lock data is real | Projection smoke test exposes indefinite and instantiated units without rebuilding external packages |
+| `build-type: Hooks` and `Make` are rejected | Packages that use them do not build | Generate the setup program that Cabal would | A fixture with `SetupHooks.hs` matches Cabal's output |
+| Module mode is chosen per project | A project cannot try it on one program | A per-component `granularity` | One lock builds a program in each mode side by side |
+| Hackage packages have no `iface`/`out` split | A changed Hackage package rebuilds everything that uses it, even if its interface did not change | Split the external slices | A body-only patch to a Hackage package cuts off local compiles |
 | No device boundary tools | Embedded iteration still requires ad hoc deploys | Add `msc`, `warp`, and `devOverlay` after unit builder | VM install/deploy/swap tests pass with no experimental features on device |
-| Experimental features are not probed | Nix upgrades can silently break primitives | Vendor dynamic-derivation probes and run on every Nix bump | P1-P7 probe suite is green on dev box, CI, and remote builder |
+| Probes run only by hand | Nix upgrades can silently break primitives | Run the dynamic-derivation probes in CI on every Nix bump, and on a remote builder | P1-P7 probe suite is green on dev box, CI, and remote builder |
 
 ## Implementation Plan
 
@@ -333,6 +332,8 @@ matrix for the lock-built benchmark library and executable consumer, and the M3
 real benchmark dyndrv emission proof. `M4-module-cutoff-30` builds the committed
 thirty-module dyndrv fixture against a haskell.nix build of the same executable,
 while rebuild-scenarios enforce the body/edit/no-op exact event sets.
+`M4-module-dependencies` covers Hackage, local, and sublibrary dependencies, and
+`M5-backpack-rebuild-matrix` the rebuild scope of Backpack edits.
 `M4-hs-boot-th-classification` proves hs-boot ordering and Template Haskell
 `dbFull` classification through the module planner, with a rebuild-scenarios row
 covering the splice dependency body-edit cutoff. The P6 remote-builder probe
@@ -341,12 +342,7 @@ stays visible as a functionality gap.
 They must be hardened by architecture-gating tests before cutover:
 
 - full lock determinism beyond the benchmark `repent --check`
-- wasm-vs-Nix lowerer equality
-- Backpack rebuild matrix
-- dev shell HLS and multi-repl projection beyond the current external-package
-  suppression smoke
 - MSC install in a VM with no experimental features beyond the current
   file-cache bundle target
 - warp Tier 0 and Tier 1 VM tests beyond the current local hot-swap target
-- kill-switch axes beyond the current granularity unit/module output-equivalence
-  proof
+- the cache-anchor kill switch

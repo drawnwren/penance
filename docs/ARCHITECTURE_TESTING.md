@@ -68,8 +68,8 @@ Results are written under:
 ```
 
 Use `--dry-run` only for quick smoke checks. Architecture comparisons should use
-the default real build mode. `--rebuild` rebuilds only the top-level derivation of
-each target and checks that it reproduces; it is not a rebuild time.
+the default real build mode. `--rebuild` builds only the top-level derivation of
+each target again and checks that the result is the same; it is not a rebuild time.
 
 Useful examples:
 
@@ -122,10 +122,12 @@ hs-boot/Template-Haskell checks, M5 Backpack rebuild behavior, M6 cross lanes,
 M7 VM/deploy behavior, C9 operational lanes, timing thresholds, and corpus
 coverage. `M4-module-cutoff-30` and
 `M4-hs-boot-th-classification` compare programs built with `mode = "module"`
-against haskell.nix. `M4-dynamic-derivation-emission`, `M4-hs-boot-th-proof` and
-`M4-granularity-equivalence` are `proof` rows: haskell.nix has no per-module
-derivations to compare with. Exact rebuild cutoffs are enforced by the rebuild
-scenario rows.
+against haskell.nix. `M4-dynamic-derivation-emission`, `M4-hs-boot-th-proof`,
+`M4-granularity-equivalence` and `M4-module-dependencies` are `proof` rows:
+haskell.nix has no per-module derivations to compare with. So are
+`M1-backpack-unit-id-substitution`, `M4-generated-modules`,
+`M5-backpack-dev-projection` and `M5-backpack-rebuild-matrix`. Exact
+rebuild cutoffs of module mode are enforced by the rebuild scenario rows.
 
 The total benchmark runs this matrix too, so `nix run .#bench` remains the full
 entrypoint. Direct runs still fail while any required rows remain
@@ -189,7 +191,7 @@ output, and confirms both intentionally corrupt child JSON and a corrupted
 |---|---|---|---|---|
 | M0 primitives | `comparison` | `penancePrimitiveProbes` | `haskellNixPrimitiveProbes` | committed Nix primitive probes and derivation show/add round-trips |
 | M1 lock | `comparison` | `repentBenchPlan` | `haskellNixBenchPlan` | one checked benchmark lock solve versus one haskell.nix generated plan output; the multi-case lock proof remains `checks.repent-lock-proof` |
-| M2 static simple | `comparison` | `penanceSimpleLibViaLock` | `haskellNixSimpleLib` | lock-built `simple-lib` component from `penanceProject`, with GHC-Wasm-canonicalized `iface`, real object/archive `out`, and composed package DB outputs |
+| M2 static simple | `comparison` | `penanceSimpleLibViaLock` | `haskellNixSimpleLib` | lock-built `simple-lib` component from `penanceProject`, with GHC-Wasm-canonicalized `iface`, real object/archive `out`, each with a package DB |
 | M2 static bench | `comparison` | `penanceBenchViaLock` | `haskellNixBenchExe` | lock-built benchmark executable from `penanceProject`, compiling against `dbIface`, linking against `dbFull`, and smoke-testing generated output |
 | M4 module bench | `comparison` | `penanceBenchDyndrv` | `haskellNixBenchExe` | `penanceProject` with `mode = "module"`: a recursive-Nix planner emitting per-module derivations plus final assembly; exact rebuild cutoff is enforced by M4 rebuild-scenarios rows |
 | M5 Backpack | `comparison` | `penanceBackpackReal` | `haskellNixBackpackExe` | `list-user` from the Backpack fixture: indefinite library, implementation, instantiation, program |
@@ -232,16 +234,16 @@ M2 static unit cutoff:
 - `penanceParallelDeterminismProof` compiles modules with generated top-level
   names at `-O0` and `-O1`, one at a time and then three times on four cores with
   the flags the builders use, and requires identical interfaces and objects
-- composed `dbIface` and `dbFull` package DB derivations drive executable
-  compile and link steps separately
+- each library's `dbIface` and `dbFull` outputs drive executable compile and
+  link steps separately
 - dynamic-probes records a no-op build, an implementation-body edit that
-  rebuilds the library, `dbFull`, and link only, and an export edit that
-  also rebuilds `dbIface` and the executable compile derivation
+  rebuilds only the library and link, and an export edit that also rebuilds
+  the executable compile derivation
 
 M1 lock:
 
 - canonical `penance.lock` golden test for the benchmark fixture
-- schema-2 unit metadata for the StateVar fixture, including unit IDs, complete
+- unit metadata for the StateVar fixture, including unit IDs, complete
   flags and edges, the Hackage sdist hash, and GHC boot-library markers
 - deterministic repeated lock generation for the external fixture
 - bounded parallel Hackage-expression generation, including proof that workers
@@ -252,8 +254,8 @@ M1 lock:
 - explicit `project.pathBase = "project-root"` metadata for lock-local paths
 - `repent --check` wired into `repentBench`
 - haskell.nix `plan-nix` materialization wired into `haskellNixBenchPlan`
-- Backpack unit ID and substitution fixture
-- per-target flag divergence fixture
+- Backpack unit IDs and substitutions, recomputed for two fixtures by `repentBench`
+- per-target flag divergence fixture, which remains a functionality-gap row
 
 M2 static unit builder:
 
@@ -274,8 +276,7 @@ M2 static unit builder:
   benchmark library and executable consumer
 - `.hi` determinism soak covered by dynamic-probes for the lock-built benchmark
   library `iface` output, including the `Bench.Model` deriving module
-- dev shell compiles zero external packages; HLS and multi-repl projection still
-  remains a functionality-gap row
+- dev shell compiles zero external packages
 - phase benchmark rows updated so penance targets are real Haskell builds
 - rebuild-scenarios no-op benchmark has an enforced zero-rebuild bound
 
@@ -290,19 +291,37 @@ M4 module dynamic derivations:
 - hs-boot ordering and Template Haskell classification covered by
   `M4-hs-boot-th-classification`; the TH dependency body-edit cutoff is covered
   by `M4-hs-boot-th-dep-body-edit`
+- `penanceGeneratedModulesDyndrv` builds a program with `alex`, `happy` and
+  `hsc2hs` modules, headers, and a splice that reads a file, and proves that a
+  parser edit reaches only the parser and its importers. It also builds `c2hs`
+  modules. `penanceGeneratedModules` builds the same programs in component mode
+- `penanceCustomSetupDyndrv` and `penanceCustomSetup` build a `Configure` package
+  and a `Custom` one that uses it, and compare the result with Cabal's
+- `penanceBackpackModules` builds the programs of the Backpack fixtures
+- `penanceGhc914Dyndrv` and `penanceGhc914` repeat these with GHC 9.14
+- `penanceModuleDependencies` builds programs in a nested package that use a
+  Hackage package, a local package, a sublibrary, and splices, and proves that a
+  body edit in the local package reaches only the module that runs it
 
 C9 operational switches:
 
-- the granularity axis is covered by `penanceProjectVariants`, which builds
-  `granularity-unit` and `granularity-module` from the same committed lock and
-  byte-compares their run outputs
-- lowering, addressing, cache-anchor, Nix-version, and clean-store lanes remain
+- the granularity axis is covered by `penanceGranularityEquivalence`, which
+  builds one program in component and module mode from the same committed lock
+  and compares their output
+- addressing, cache-anchor, Nix-version, and clean-store lanes remain
   functionality-gap rows
 
 M5 Backpack:
 
 - Cabal-derived indefinite and instantiation lock nodes
-- implementation body/interface/signature rebuild matrix
+- implementation body/interface/signature rebuild matrix, covered by
+  `penanceBackpackRebuildMatrix`
+- `mixins` renaming, `requires`, `hiding`, and implementations from Hackage and
+  GHC packages, covered by `penanceBackpackMixins`
+- indefinite libraries that include each other, covered by
+  `penanceBackpackLayers`
+- HLS, `multi-repl` and Cabal on `repent projection`, covered by
+  `penanceBackpackProjection`
 - Cabal-valid Backpack real build fixture
 - haskell.nix Backpack baseline target added to the phase matrix
 

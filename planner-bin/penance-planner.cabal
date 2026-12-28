@@ -28,6 +28,7 @@ extra-source-files:
 library
   hs-source-dirs: src
   exposed-modules:
+    Penance.Autogen
     Penance.Backpack
     Penance.BoundRelaxation
     Penance.Component
@@ -43,6 +44,7 @@ library
     Penance.Json
     Penance.Json.Decode
     Penance.ProjectLowerer
+    Penance.Projection
     Penance.List
     Penance.ModulePlan
     Penance.Repent.Lock
@@ -51,6 +53,7 @@ library
     Penance.Repent.Recipe
     Penance.Repent.Relaxation
     Penance.Sha256
+    Penance.Splices
     Penance.Types
     Penance.Utf8
     Penance.Utf8.IO
@@ -75,7 +78,8 @@ executable penance-architecture-bench
     filepath,
     penance-planner,
     process,
-    time
+    time,
+    transformers
   default-language: Haskell2010
   ghc-options: -Wall
 
@@ -137,7 +141,9 @@ test-suite penance-tests
   type: exitcode-stdio-1.0
   main-is: TestMain.hs
   hs-source-dirs: test
-  other-modules: Paths_penance_planner
+  other-modules:
+    Paths_penance_planner
+    SplicesTest
   autogen-modules: Paths_penance_planner
   build-depends:
     base >=4.20 && <5,

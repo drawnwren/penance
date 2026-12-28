@@ -9,13 +9,14 @@ forAllSystems (
   system:
   let
     pkgs = pkgsFor.${system};
-    benchmarkNixConfig = pkgs.writeTextDir "nix.conf" ''
-      experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin
-    '';
+    # Evaluating Penance needs `builtins.wasm`, which nixpkgs' Nix does not have, so
+    # the suites run the caller's Nix.
     useBenchmarkNix = ''
       if [ -z "''${PENANCE_NIX_BIN:-}" ]; then
-        export PENANCE_NIX_BIN=${pkgs.nix}/bin/nix
-        export NIX_CONF_DIR=${benchmarkNixConfig}
+        PENANCE_NIX_BIN="$(command -v nix)"
+        export PENANCE_NIX_BIN
+        export NIX_CONFIG="extra-experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin
+      ''${NIX_CONFIG:-}"
       fi
     '';
     benchmarkSource = builtins.path {
@@ -327,12 +328,19 @@ forAllSystems (
         hi_hash_count=0
         "$nix_bin" "''${nix_common[@]}" build "path:$flake_dir#penanceBenchLibViaLock^iface" \
           --no-link -L > "$out_root/logs/hi-soak-seed.log" 2>&1
+        hi_drv="$("$nix_bin" "''${nix_common[@]}" eval --raw "path:$flake_dir#penanceBenchLibViaLock.drvPath")"
         for run in $(seq 1 "$hi_soak_count"); do
-          hi_out="$("$nix_bin" "''${nix_common[@]}" build "path:$flake_dir#penanceBenchLibViaLock^iface" \
-            --rebuild --print-out-paths --no-link -L \
+          # Nix does not compare a second build of a content-addressed output. A
+          # copy with one more variable is another derivation, which it has to build.
+          hi_copy="$("$nix_bin" "''${nix_common[@]}" derivation show "$hi_drv" \
+            | jq --arg run "$stamp-$run" '(.derivations // .) | to_entries[0].value | .env.PENANCE_REBUILD = $run' \
+            | "$nix_bin" "''${nix_common[@]}" derivation add)"
+          hi_out="$("$nix_bin" "''${nix_common[@]}" build "$hi_copy^iface" \
+            --print-out-paths --no-link -L \
             > "$out_root/logs/hi-soak-$run.stdout" \
             2> "$out_root/logs/hi-soak-$run.log" && tail -n 1 "$out_root/logs/hi-soak-$run.stdout")"
           test -n "$hi_out"
+          assert_built_count "$(basename "''${hi_copy#/nix/store/*-}" .drv)" "$out_root/logs/hi-soak-$run.log" 1
           printf "%s\n" "$hi_out" > "$out_root/hi-soak-$run.path"
           write_hi_hashes "$hi_out" "$out_root/hi-soak-$run.sha256"
           run_hash_count="$(wc -l < "$out_root/hi-soak-$run.sha256" | tr -d ' ')"
@@ -407,9 +415,13 @@ forAllSystems (
         bench_package_name="$(jq -r '.packages[0].name' "$scratch/tests/bench/vs-haskell-nix/project/penance.lock")"
         bench_exe_component="$(jq -r '.packages[0].components[] | .name | select(startswith("exe:"))' "$scratch/tests/bench/vs-haskell-nix/project/penance.lock")"
         bench_lib_drv="penance-$(sanitize_drv_name "$bench_package_name")-lib"
-        bench_db_iface_drv="$bench_lib_drv-dbIface"
-        bench_db_full_drv="$bench_lib_drv-dbFull"
         bench_exe_drv="penance-$(sanitize_drv_name "$bench_package_name")-$(sanitize_drv_name "$bench_exe_component")"
+        # A program that is only Main compiles and links in one derivation. A second
+        # module gives it a compile derivation, which body edits must not rebuild.
+        bench_project="$scratch/tests/bench/vs-haskell-nix/project"
+        printf 'module Extra where\n' > "$bench_project/app/Extra.hs"
+        perl -0pi -e 's/(\nexecutable .*?\n)(\s+)(main-is:)/$1$2other-modules: Extra\n$2$3/s' "$bench_project"/*.cabal
+        grep -q 'other-modules: Extra' "$bench_project"/*.cabal
         "$nix_bin" "''${nix_common[@]}" build "path:$scratch#penanceBenchViaLock" \
           --no-link -L > "$out_root/logs/static-cutoff-baseline.log" 2>&1
         "$nix_bin" "''${nix_common[@]}" build "path:$scratch#penanceBenchViaLock" \
@@ -426,8 +438,6 @@ forAllSystems (
         "$body_out/bin/penance-bench" > "$out_root/static-cutoff-body.output"
         grep -q "/people-$cutoff_token" "$out_root/static-cutoff-body.output"
         assert_built_count "$bench_lib_drv" "$out_root/logs/static-cutoff-body.log" 1
-        assert_built_count "$bench_db_iface_drv" "$out_root/logs/static-cutoff-body.log" 0
-        assert_built_count "$bench_db_full_drv" "$out_root/logs/static-cutoff-body.log" 1
         assert_built_count "$bench_exe_drv-compile" "$out_root/logs/static-cutoff-body.log" 0
         assert_built_count "$bench_exe_drv" "$out_root/logs/static-cutoff-body.log" 1
 
@@ -438,8 +448,6 @@ forAllSystems (
         "$nix_bin" "''${nix_common[@]}" build "path:$scratch#penanceBenchViaLock" \
           --no-link -L > "$out_root/logs/static-cutoff-export.log" 2>&1
         assert_built_count "$bench_lib_drv" "$out_root/logs/static-cutoff-export.log" 1
-        assert_built_count "$bench_db_iface_drv" "$out_root/logs/static-cutoff-export.log" 1
-        assert_built_count "$bench_db_full_drv" "$out_root/logs/static-cutoff-export.log" 1
         assert_built_count "$bench_exe_drv-compile" "$out_root/logs/static-cutoff-export.log" 1
         assert_built_count "$bench_exe_drv" "$out_root/logs/static-cutoff-export.log" 1
 
@@ -466,7 +474,7 @@ forAllSystems (
         {
           "schema": "penance/dynamic-probes/1",
           "sandbox": "$sandbox_state",
-          "probes": ["P2-outputOf-chain", "P3-cli-chain", "P4-recursive-add-path", "P5-ca-cutoff-toy-local", "P7-planner-determinism", "M1-locked-sdist-hash", "M2-no-ifd-static-unit-suite", "M2-dbIface-dbFull-cutoff", "M3-hi-determinism-soak"],
+          "probes": ["P2-outputOf-chain", "P3-cli-chain", "P4-recursive-add-path", "P5-ca-cutoff-toy-local", "P7-planner-determinism", "M1-locked-sdist-hash", "M2-no-ifd-static-unit-suite", "M2-interface-cutoff", "M3-hi-determinism-soak"],
           "plannerDrv": "$plan_drv",
           "plannerOut": "$base_plan_out",
           "editedPlannerOut": "$edited_plan_out",
@@ -477,8 +485,8 @@ forAllSystems (
           "editedAddPathPlannerOut": "$edited_add_plan_out",
           "caToyBodyEditBuilds": ["penance-ca-toy-A", "penance-ca-toy-link"],
           "caToyDeclarationEditBuilds": ["penance-ca-toy-A", "penance-ca-toy-B", "penance-ca-toy-C", "penance-ca-toy-link"],
-          "staticUnitBodyEditBuilds": ["penance-penance-bench-lib", "penance-penance-bench-lib-dbFull", "penance-penance-bench-exe-penance-bench"],
-          "staticUnitExportEditBuilds": ["penance-penance-bench-lib", "penance-penance-bench-lib-dbIface", "penance-penance-bench-lib-dbFull", "penance-penance-bench-exe-penance-bench-compile", "penance-penance-bench-exe-penance-bench"],
+          "staticUnitBodyEditBuilds": ["penance-penance-bench-lib", "penance-penance-bench-exe-penance-bench"],
+          "staticUnitExportEditBuilds": ["penance-penance-bench-lib", "penance-penance-bench-exe-penance-bench-compile", "penance-penance-bench-exe-penance-bench"],
           "hiSoakRuns": $hi_soak_count,
           "hiSoakHashCount": $hi_hash_count,
           "hiSoakSelfCheck": "failed-as-expected",
@@ -533,7 +541,7 @@ forAllSystems (
         ${useBenchmarkNix}
 
         live_root_dir="$(mktemp -d "''${TMPDIR:-/tmp}/penance-bench-live.XXXXXX")"
-        NIX_CONF_DIR=${benchmarkNixConfig} ${pkgs.nix}/bin/nix-store \
+        nix-store \
           --add-root "$live_root_dir/root" \
           --realise "$(dirname "$(dirname "$0")")" \
           >/dev/null

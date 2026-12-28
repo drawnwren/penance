@@ -14,9 +14,11 @@ module Penance.Dyndrv
 where
 
 import Control.Monad (foldM)
-import Data.List (dropWhileEnd, intercalate, isPrefixOf, isSuffixOf, sort, sortOn)
+import Data.List (dropWhileEnd, intercalate, isPrefixOf, isSuffixOf, nub, sort, sortOn, stripPrefix)
+import qualified Data.ByteString as ByteString
+import qualified Data.ByteString.Char8 as ByteString.Char8
 import qualified Data.Map.Strict as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import qualified Data.Set as Set
 import Penance.Error
   ( throwArgumentError
@@ -26,7 +28,7 @@ import Penance.Error
   )
 import Penance.Json (Json (..), array, object, renderJson, string)
 import qualified Penance.Json as Json
-import Penance.Json.Decode (asArray, asObject, asString, field, stringArray)
+import Penance.Json.Decode (asArray, asBool, asObject, asString, field, stringArray)
 import qualified Penance.Sha256 as Sha256
 import Penance.Types (PackageDbKind (..), parsePackageDbKind)
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
@@ -49,6 +51,13 @@ data EmitOptions = EmitOptions
   , optPlaceholderHi :: Maybe String
   , optPlaceholderO :: Maybe String
   , optToolDrvs :: [FilePath]
+  , optFullGhcFlags :: Maybe FilePath
+  , optIfaceInputs :: [FilePath]
+  , optFullInputs :: [FilePath]
+  , optLibraryPath :: String
+  , optFiles :: Maybe FilePath
+  , optLinkFlags :: Maybe FilePath
+  , optLinkInputs :: [FilePath]
   }
   deriving (Eq, Show)
 
@@ -67,14 +76,38 @@ data RequiredOptions = RequiredOptions
   , reqPlaceholderHi :: String
   , reqPlaceholderO :: String
   , reqToolDrvs :: [DrvPath]
+  , reqFullGhcFlags :: FilePath
+  , reqIfaceInputs :: [StorePath]
+  , reqFullInputs :: [StorePath]
+  , reqLibraryPath :: String
+  , -- | The package's other files, for modules that may read them.
+    reqFiles :: Maybe StorePath
+  , -- | For the program itself, after its objects.
+    reqLinkFlags :: Maybe FilePath
+  , reqLinkInputs :: [StorePath]
   }
   deriving (Eq, Show)
+
+-- | What the package's dependencies add to a compile: GHC flags, and the store
+-- paths those flags name.
+data PackageContext = PackageContext
+  { contextFlags :: [String]
+  , contextInputs :: [StorePath]
+  }
+
+-- | Only modules that run dependency code see it. The others see interfaces, so
+-- a change in a dependency's code does not recompile them.
+data PackageContexts = PackageContexts
+  { ifaceContext :: PackageContext
+  , fullContext :: PackageContext
+  }
 
 data PlannedModule = PlannedModule
   { pmSource :: FilePath
   , pmDeps :: [FilePath]
   , pmDb :: PackageDbKind
   , pmIsBoot :: Bool
+  , pmReadsFiles :: Bool
   }
   deriving (Eq, Show)
 
@@ -132,7 +165,9 @@ data ObjectArgs = ObjectArgs
   , objectFlags :: [String]
   , objectModule :: PlannedModule
   , objectNeedsDynamic :: Bool
+  , objectLoadsPackages :: Bool
   , objectSource :: StorePath
+  , objectFiles :: [StorePath]
   , objectDependencyIfaces :: [String]
   , objectDependencyObjects :: [String]
   }
@@ -142,8 +177,14 @@ emitBenchDyndrvFromArgs args = do
   parsed <- either throwArgumentError pure (parseOptions emptyOptions args)
   options <- requireOptions parsed
   modules <- readModulePlan (reqModulePlan options)
-  flags <- filter (not . null) . lines <$> readUtf8File (reqGhcFlags options)
-  let modulesBySource = Map.fromList [(pmSource modulePlan, modulePlan) | modulePlan <- modules]
+  ifaceFlags <- readFlags (reqGhcFlags options)
+  fullFlags <- readFlags (reqFullGhcFlags options)
+  let contexts =
+        PackageContexts
+          { ifaceContext = PackageContext ifaceFlags (reqIfaceInputs options)
+          , fullContext = PackageContext fullFlags (reqFullInputs options)
+          }
+      modulesBySource = Map.fromList [(pmSource modulePlan, modulePlan) | modulePlan <- modules]
       dependencySet = Set.fromList (concatMap pmDeps modules)
       dynamicObjectSet =
         Set.unions
@@ -151,9 +192,12 @@ emitBenchDyndrvFromArgs args = do
           | modulePlan <- modules
           , pmDb modulePlan == FullPackageDb
           ]
-  built <- foldM (emitModule options flags modulesBySource dependencySet dynamicObjectSet) Map.empty modules
-  rootDrv <- emitAssemble options flags (Map.elems built)
+  built <- foldM (emitModule options contexts modulesBySource dependencySet dynamicObjectSet) Map.empty modules
+  linkFlags <- maybe (pure []) readFlags (reqLinkFlags options)
+  rootDrv <- emitAssemble options linkFlags (fullContext contexts) (Map.elems built)
   copyDrvText rootDrv (reqOut options)
+  where
+    readFlags path = filter (not . null) . lines <$> readUtf8File path
 
 emptyOptions :: EmitOptions
 emptyOptions =
@@ -172,6 +216,13 @@ emptyOptions =
     , optPlaceholderHi = Nothing
     , optPlaceholderO = Nothing
     , optToolDrvs = []
+    , optFullGhcFlags = Nothing
+    , optIfaceInputs = []
+    , optFullInputs = []
+    , optLibraryPath = ""
+    , optFiles = Nothing
+    , optLinkFlags = Nothing
+    , optLinkInputs = []
     }
 
 parseOptions :: EmitOptions -> [String] -> Either String EmitOptions
@@ -192,6 +243,13 @@ parseOptions options args =
     "--placeholder-hi" : value : rest -> parseOptions options {optPlaceholderHi = Just value} rest
     "--placeholder-o" : value : rest -> parseOptions options {optPlaceholderO = Just value} rest
     "--tool-drv" : value : rest -> parseOptions options {optToolDrvs = optToolDrvs options ++ [value]} rest
+    "--full-ghc-flags" : value : rest -> parseOptions options {optFullGhcFlags = Just value} rest
+    "--iface-input" : value : rest -> parseOptions options {optIfaceInputs = optIfaceInputs options ++ [value]} rest
+    "--full-input" : value : rest -> parseOptions options {optFullInputs = optFullInputs options ++ [value]} rest
+    "--files" : value : rest -> parseOptions options {optFiles = Just value} rest
+    "--link-flags" : value : rest -> parseOptions options {optLinkFlags = Just value} rest
+    "--link-input" : value : rest -> parseOptions options {optLinkInputs = optLinkInputs options ++ [value]} rest
+    "--library-path" : value : rest -> parseOptions options {optLibraryPath = value} rest
     flag : _ -> Left ("unknown emit-bench-dyndrv option: " ++ flag)
 
 requireOptions :: EmitOptions -> IO RequiredOptions
@@ -209,6 +267,10 @@ requireOptions options = do
   placeholderHi <- maybe (selfOutputPlaceholder nixBin "hi") pure (optPlaceholderHi options)
   placeholderO <- maybe (selfOutputPlaceholder nixBin "o") pure (optPlaceholderO options)
   toolDrvs <- traverse (either throwNixError pure . parseDrvPath) (optToolDrvs options)
+  ifaceInputs <- traverse (either throwNixError pure . parseStorePath) (optIfaceInputs options)
+  fullInputs <- traverse (either throwNixError pure . parseStorePath) (optFullInputs options)
+  linkInputs <- traverse (either throwNixError pure . parseStorePath) (optLinkInputs options)
+  files <- traverse (either throwNixError pure . parseStorePath) (optFiles options)
   pure
     RequiredOptions
       { reqModulePlan = modulePlan
@@ -225,6 +287,13 @@ requireOptions options = do
       , reqPlaceholderHi = placeholderHi
       , reqPlaceholderO = placeholderO
       , reqToolDrvs = toolDrvs
+      , reqFullGhcFlags = fromMaybe ghcFlags (optFullGhcFlags options)
+      , reqIfaceInputs = ifaceInputs
+      , reqFullInputs = fullInputs
+      , reqLibraryPath = optLibraryPath options
+      , reqFiles = files
+      , reqLinkFlags = optLinkFlags options
+      , reqLinkInputs = linkInputs
       }
   where
     required name =
@@ -250,12 +319,14 @@ decodeModule value = do
   deps <- field "deps" fields >>= stringArray "module.deps"
   dbText <- field "db" fields >>= asString "module.db"
   db <- parsePackageDbKind dbText
+  readsFiles <- field "readsFiles" fields >>= asBool "module.readsFiles"
   pure
     PlannedModule
       { pmSource = source
       , pmDeps = deps
       , pmDb = db
       , pmIsBoot = ".hs-boot" `isSuffixOf` source || ".lhs-boot" `isSuffixOf` source
+      , pmReadsFiles = readsFiles
       }
 
 transitiveDependencies :: Map.Map FilePath PlannedModule -> PlannedModule -> Set.Set FilePath
@@ -268,17 +339,29 @@ transitiveDependencies modulesBySource root = go Set.empty (pmDeps root)
           let nested = maybe [] pmDeps (Map.lookup source modulesBySource)
            in go (Set.insert source seen) (nested ++ rest)
 
-emitModule :: RequiredOptions -> [String] -> Map.Map FilePath PlannedModule -> Set.Set FilePath -> Set.Set FilePath -> Map.Map FilePath BuiltModule -> PlannedModule -> IO (Map.Map FilePath BuiltModule)
-emitModule options flags modulesBySource dependencySet dynamicObjectSet built modulePlan = do
+emitModule :: RequiredOptions -> PackageContexts -> Map.Map FilePath PlannedModule -> Set.Set FilePath -> Set.Set FilePath -> Map.Map FilePath BuiltModule -> PlannedModule -> IO (Map.Map FilePath BuiltModule)
+emitModule options contexts modulesBySource dependencySet dynamicObjectSet built modulePlan = do
   let sourcePath = reqSrcRoot options </> pmSource modulePlan
-      moduleName = sanitizeName (pmSource modulePlan)
+      moduleName = sanitizeName (withoutStorePath (pmSource modulePlan))
       ifaceName = "penance-dyndrv-iface-" ++ moduleName
       objectName = "penance-dyndrv-module-" ++ moduleName
       needsFull = pmDb modulePlan == FullPackageDb
+      moduleFiles = [files | pmReadsFiles modulePlan, Just files <- [reqFiles options]]
+      PackageContext {contextFlags = flags, contextInputs = packageInputs}
+        | needsFull = fullContext contexts
+        | otherwise = ifaceContext contexts
       needsIface = pmSource modulePlan `Set.member` dependencySet
       needsDynamicObject = needsFull || pmSource modulePlan `Set.member` dynamicObjectSet
   addedObjectSourceText <- runNix options ["store", "add-path", sourcePath]
   addedObjectSource <- either throwNixError pure (parseStorePath addedObjectSourceText)
+  -- The copy above has no references. A generated source that names other store
+  -- paths, as `Paths_` does, needs its original among the inputs, or programs
+  -- would use those paths without depending on them.
+  originals <- case generatedRoot sourcePath of
+    Nothing -> pure []
+    Just root -> do
+      namesPaths <- not . ByteString.null . snd . ByteString.breakSubstring (ByteString.Char8.pack "/nix/store/") <$> ByteString.readFile sourcePath
+      if namesPaths then (: []) <$> either throwNixError pure (parseStorePath root) else pure []
   depModules <- traverse (lookupDep built (pmSource modulePlan)) (pmDeps modulePlan)
   -- GHC loads the defining interface of every type it meets while checking an
   -- import, so compiles need the transitive interfaces, not just direct ones.
@@ -316,7 +399,9 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
                     , objectFlags = flags
                     , objectModule = modulePlan
                     , objectNeedsDynamic = needsDynamicObject
+                    , objectLoadsPackages = needsFull
                     , objectSource = addedObjectSource
+                    , objectFiles = moduleFiles
                     , objectDependencyIfaces = compileDepHiPlaceholders
                     , objectDependencyObjects = depOPlaceholders
                     }
@@ -328,7 +413,7 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
                   , ("src", renderStorePath addedObjectSource)
                   ]
             , derivationInputDrvs = objectInputs
-            , derivationInputSrcs = [addedObjectSource]
+            , derivationInputSrcs = addedObjectSource : originals ++ moduleFiles ++ packageInputs
             , derivationOutputs = caOutputs ["o"]
             }
   if pmIsBoot modulePlan
@@ -339,7 +424,7 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
                 { derivationName = ifaceName
                 , derivationSystem = reqSystem options
                 , derivationBuilder = reqBuilder options
-                , derivationArgs = bootIfaceArgs options flags modulePlan addedObjectSource compileDepHiPlaceholders
+                , derivationArgs = bootIfaceArgs options flags modulePlan moduleFiles addedObjectSource compileDepHiPlaceholders
                 , derivationEnv =
                     moduleEnv
                       options
@@ -348,7 +433,7 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
                       , ("src", renderStorePath addedObjectSource)
                       ]
                 , derivationInputDrvs = bootIfaceInputs
-                , derivationInputSrcs = [addedObjectSource]
+                , derivationInputSrcs = addedObjectSource : originals ++ moduleFiles ++ packageInputs
                 , derivationOutputs = caOutputs ["hi"]
                 }
       hiDrv <- addDerivation options ifaceJson
@@ -421,8 +506,8 @@ builtObjectOutput (BuiltBoot _) = Nothing
 builtObjectOutput BuiltObject {builtObjectDrv = drv, builtObjectPlaceholder = placeholder} =
   Just (drv, placeholder)
 
-emitAssemble :: RequiredOptions -> [String] -> [BuiltModule] -> IO DrvPath
-emitAssemble options flags modules = do
+emitAssemble :: RequiredOptions -> [String] -> PackageContext -> [BuiltModule] -> IO DrvPath
+emitAssemble options linkFlags context modules = do
   let name = "penance-bench-dyndrv-assemble"
       sortedObjects = sortOn fst (mapMaybe builtObjectOutput modules)
       inputDrvs = mergeInputs (toolInputs options ++ [(drv, ["o"]) | (drv, _placeholder) <- sortedObjects])
@@ -433,7 +518,7 @@ emitAssemble options flags modules = do
             { derivationName = name
             , derivationSystem = reqSystem options
             , derivationBuilder = reqBuilder options
-            , derivationArgs = assembleArgs options flags outputPlaceholders
+            , derivationArgs = assembleArgs options (contextFlags context) linkFlags outputPlaceholders
             , derivationEnv =
                 moduleEnv
                   options
@@ -441,7 +526,7 @@ emitAssemble options flags modules = do
                   [ ("out", reqPlaceholderOut options)
                   ]
             , derivationInputDrvs = inputDrvs
-            , derivationInputSrcs = []
+            , derivationInputSrcs = nub (reqLinkInputs options ++ contextInputs context)
             , derivationOutputs = caOutputs ["out"]
             }
   addDerivation options json
@@ -467,15 +552,16 @@ ifaceArgs options depHiPlaceholders =
       ]
   ]
 
-bootIfaceArgs :: RequiredOptions -> [String] -> PlannedModule -> StorePath -> [String] -> [String]
-bootIfaceArgs options flags modulePlan addedSource depHiPlaceholders =
+bootIfaceArgs :: RequiredOptions -> [String] -> PlannedModule -> [StorePath] -> StorePath -> [String] -> [String]
+bootIfaceArgs options flags modulePlan files addedSource depHiPlaceholders =
   [ "-euc"
   , unlines
       [ "set -euo pipefail"
       , "export PATH=" ++ shellQuote (reqPath options)
       , bashArray "base_ghc_flags" flags
       , bashArray "dep_hi_dirs" depHiPlaceholders
-      , "mkdir -p \"$hi\" boot-build"
+      ] ++ unlines (stageFiles files) ++ unlines
+      [ "mkdir -p \"$hi\" boot-build"
       , "boot_flags=(\"${base_ghc_flags[@]}\" -odir boot-build -hidir boot-build -outputdir boot-build)"
       , "for dep_hi in \"${dep_hi_dirs[@]}\"; do"
       , "  cp -R \"$dep_hi\"/. boot-build/"
@@ -505,7 +591,8 @@ objectArgs spec =
       , bashArray "base_ghc_flags" flags
       , bashArray "dep_hi_dirs" depHiPlaceholders
       , bashArray "dep_o_dirs" depOPlaceholders
-      , "mkdir -p \"$o\" object-build"
+      ] ++ unlines (stageFiles (objectFiles spec)) ++ unlines
+      [ "mkdir -p \"$o\" object-build"
       , "object_flags=(\"${base_ghc_flags[@]}\" -odir object-build -hidir object-build -outputdir object-build)"
       , "for dep_hi in \"${dep_hi_dirs[@]}\"; do"
       , "  cp -R \"$dep_hi\"/. object-build/"
@@ -524,6 +611,9 @@ objectArgs spec =
       , "chmod -R u+w object-build"
       , "find object-build -type f | sort > \"$TMPDIR/staged-artifacts\""
       , if needsDynamicObject then "object_flags+=(\"-dynamic-too\")" else ":"
+      , if objectLoadsPackages spec && not (null (reqLibraryPath options))
+          then "export LD_LIBRARY_PATH=" ++ shellQuote (reqLibraryPath options) ++ " DYLD_LIBRARY_PATH=" ++ shellQuote (reqLibraryPath options)
+          else ":"
       , "ghc \"${object_flags[@]}\" -c \"$src\""
       , "while IFS= read -r artifact; do"
       , "  rel=\"${artifact#object-build/}\""
@@ -543,21 +633,27 @@ objectArgs spec =
     depOPlaceholders = objectDependencyObjects spec
     _ = objectSource spec
 
-assembleArgs :: RequiredOptions -> [String] -> [String] -> [String]
-assembleArgs options flags moduleOPlaceholders =
+-- | GHC runs in the package's directory, so that relative paths work.
+stageFiles :: [StorePath] -> [String]
+stageFiles files =
+  ["cp -R " ++ shellQuote (renderStorePath path) ++ "/. . && chmod -R u+w ." | path <- files]
+
+assembleArgs :: RequiredOptions -> [String] -> [String] -> [String] -> [String]
+assembleArgs options flags linkFlags moduleOPlaceholders =
   [ "-euc"
   , unlines
       [ "set -euo pipefail"
       , "export PATH=" ++ shellQuote (reqPath options)
       , bashArray "ghc_flags" flags
       , bashArray "module_o_dirs" moduleOPlaceholders
+      , bashArray "link_flags" linkFlags
       , "mkdir -p \"$out/bin\""
       , ": > \"$TMPDIR/objects\""
       , "for module_o in \"${module_o_dirs[@]}\"; do"
       , "  find \"$module_o\" -name '*.o' ! -name '*.dyn_o' -type f"
       , "done | sort > \"$TMPDIR/objects\""
       , "test -s \"$TMPDIR/objects\""
-      , "ghc \"${ghc_flags[@]}\" $(cat \"$TMPDIR/objects\") -o \"$out/bin/" ++ reqBinName options ++ "\""
+      , "ghc \"${ghc_flags[@]}\" $(cat \"$TMPDIR/objects\") \"${link_flags[@]}\" -o \"$out/bin/" ++ reqBinName options ++ "\""
       , if reqRunProgram options then "\"$out/bin/" ++ reqBinName options ++ "\" > \"$out/output.txt\"" else ":"
       , "echo " ++ shellQuote "assembled penance-bench-dyndrv" ++ " >&2"
       ]
@@ -692,6 +788,18 @@ shellQuote value =
   where
     quoteChar '\'' = "'\\''"
     quoteChar ch = [ch]
+
+-- | The store path that a generated source is in.
+generatedRoot :: FilePath -> Maybe FilePath
+generatedRoot path = ("/nix/store/" ++) . takeWhile (/= '/') <$> stripPrefix "/nix/store/" path
+
+-- | Generated sources are store paths, whose hash must not end up in the names
+-- of derivations.
+withoutStorePath :: FilePath -> FilePath
+withoutStorePath path =
+  case stripPrefix "/nix/store/" path of
+    Just rest -> drop 1 (dropWhile (/= '/') rest)
+    Nothing -> path
 
 sanitizeName :: String -> String
 sanitizeName =

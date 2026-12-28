@@ -6,6 +6,7 @@
   mkPenanceModuleGranularBench,
   moduleCutoff30Src,
   penanceBenchViaLock,
+  penanceLib,
   penanceProject,
   pkgs,
   plannerBin,
@@ -372,6 +373,20 @@ let
     grep -q "generated:penance-bench" "$out/module.txt"
     ${penanceModuleCutoff30Dyndrv}/bin/module-cutoff-30 | grep -q "cutoff-30:"
   '';
+  penanceCustomSetupDyndrv =
+    (import ../../generated-modules.nix {
+      inherit penanceLib pkgs;
+      inherit (pkgs) lib;
+    }).setup.module;
+  penanceGeneratedModulesDyndrv =
+    (import ../../generated-modules.nix {
+      inherit penanceLib pkgs;
+      inherit (pkgs) lib;
+    }).module;
+  penanceModuleDependencies = import ../../module-dependencies.nix {
+    inherit (pkgs) lib;
+    inherit pkgs penanceLib;
+  };
   penanceDyndrvEmissionProof =
     pkgs.runCommand "penance-dyndrv-emission-proof"
       {
@@ -503,6 +518,9 @@ in
     penanceBenchDyndrv
     penanceDyndrvEmissionProof
     penanceGranularityEquivalence
+    penanceCustomSetupDyndrv
+    penanceGeneratedModulesDyndrv
+    penanceModuleDependencies
     penanceModuleCutoff30DyndrvPlanner
     penanceModuleCutoff30Dyndrv
     penanceHsBootThDyndrvPlanner

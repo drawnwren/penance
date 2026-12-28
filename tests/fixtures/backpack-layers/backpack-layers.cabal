@@ -1,0 +1,73 @@
+cabal-version: 3.8
+name: backpack-layers
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+common shared
+  build-depends: base >=4.20 && <5
+  default-language: Haskell2010
+
+library low
+  import: shared
+  signatures: Str
+  exposed-modules: Low
+  hs-source-dirs: low
+
+library num
+  import: shared
+  signatures: Str, Count
+  exposed-modules: Num
+  hs-source-dirs: num
+
+-- Merges `Str` with that of both libraries, and inherits `Count`.
+library mid
+  import: shared
+  signatures: Str
+  exposed-modules: Mid
+  hs-source-dirs: mid
+  build-depends: backpack-layers:{low, num}
+
+-- Indefinite only because of `mid`.
+library plain
+  import: shared
+  exposed-modules: Plain
+  hs-source-dirs: plain
+  build-depends: backpack-layers:mid
+
+library impl
+  import: shared
+  exposed-modules: Impl.Str, Impl.Count
+  hs-source-dirs: impl
+
+-- Implements a signature with the help of another one.
+library wrapped
+  import: shared
+  signatures: Inner
+  exposed-modules: Wrapped
+  hs-source-dirs: wrapped
+
+executable local
+  import: shared
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends: backpack-layers:{plain, impl}
+  mixins: backpack-layers:impl (Impl.Str as Str, Impl.Count as Count)
+
+executable nested
+  import: shared
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends: backpack-layers:{plain, wrapped, impl}
+  mixins:
+    backpack-layers:impl (Impl.Str as Inner, Impl.Count as Count),
+    backpack-layers:wrapped (Wrapped as Str)
+
+executable bytes
+  import: shared
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends: bytestring, backpack-layers:{plain, impl}
+  mixins:
+    bytestring (Data.ByteString.Char8 as Str),
+    backpack-layers:impl (Impl.Count as Count)

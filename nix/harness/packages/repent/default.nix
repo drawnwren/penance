@@ -1,4 +1,5 @@
 {
+  backpackSrc,
   benchSrc,
   cSourcesSrc,
   hpkgs,
@@ -111,6 +112,19 @@ let
           --index-state 2026-04-01T00:00:00Z \
           --check ${cSourcesSrc}/penance.lock \
           --out "$out/c-sources.penance.lock"
+
+        # `repent` recomputes the unit id of every Backpack instantiation from
+        # its substitution and compares it with Cabal's.
+        for fixture in ${backpackSrc} ${../../../../tests/fixtures/backpack-mixins} ${../../../../tests/fixtures/backpack-layers}; do
+          index_state="$(jq -r .indexState "$fixture/penance.lock")"
+          repent \
+            --project "$fixture" \
+            --compiler ghc-9.12.3 \
+            --ghc-pkg ${hpkgs.ghc}/bin/ghc-pkg \
+            --index-state "$index_state" \
+            --check "$fixture/penance.lock" \
+            --out "$out/$(basename "$fixture" | cut -d- -f2-).penance.lock"
+        done
 
         jq -e '
           .schema == "penance/lock/3"

@@ -59,7 +59,15 @@ Without the IOG cache, haskell.nix first builds GHC from source.
 edits and `type-error`. `nix run .#bench` passes it.
 
 The latest recorded run is
-[2026-12-27, x86_64-linux](benchmarks/2026-12-27-x86_64-linux.md).
+[2026-12-28, x86_64-linux, GHC 9.12.3](benchmarks/2026-12-28-splices-x86_64-linux-ghc-9.12.3.md).
+Penance was faster than haskell.nix in every scenario, and slower than cabal in
+every one but `cold-local`. The [run before it](benchmarks/2026-12-28-x86_64-linux-ghc-9.12.3.md)
+has the times before Penance found out which libraries splices run.
+
+Nix asks each configured binary cache about every derivation before building it,
+one cache after another for content-addressed ones. With five caches that was
+about 2 s per derivation, so results depend on the `substituters` setting and on
+the network. Compare runs only between machines with the same caches.
 
 Record results that are meant to be quoted under `docs/benchmarks/`, with the
 machine they came from. `.github/workflows/bench.yml` runs the suite by hand on a
@@ -110,8 +118,8 @@ each architecture phase in `tests/architecture/phase-matrix.json`.
 nix run .#bench-architecture-phases
 ```
 
-The reproducibility pass runs `nix build --rebuild`. Nix rebuilds only the
-top-level derivation of each target and compares it with the stored output, so
+The reproducibility pass builds the top-level derivation of each target a second
+time and compares the outputs, so
 this checks reproducibility and is not a rebuild time. It excludes
 `M6-cross-aarch64`, which the normal phase matrix covers.
 
@@ -195,9 +203,8 @@ nix eval --raw .#packages.$(nix eval --raw --impure --expr builtins.currentSyste
 
 The `penanceBench*` rows evaluate and dry-run real Haskell build derivations in module and component mode. The recorded run below predates that change: it measured the removed graph-plan prototype and needs to be repeated.
 
-The harness uses `PENANCE_NIX_BIN` when set. Otherwise every app and recursive
-builder uses the pinned `pkgs.nix` in its closure. Set the override explicitly
-when exercising evaluator extensions, such as a Nix build with `builtins.wasm`.
+The harness uses `PENANCE_NIX_BIN` when set, and otherwise the `nix` on your `PATH`.
+It must be Determinate Nix: evaluating Penance needs `builtins.wasm`.
 
 ## First Local Run
 
@@ -299,7 +306,7 @@ nix run .#validate-hackage-package -- StateVar-1.2.2
 nix run .#validate-hackage-package -- colour-2.3.6
 ```
 
-Current limitation: this validates the package/component surface against haskell.nix and the package/module surface against the Cabal manifest. The early Wasm parser now tolerates common Hackage metadata stanzas, conditionals, imports, case-insensitive stanza headers, and named sublibraries, but it is still a surface scanner rather than a complete Cabal interpreter.
+Current limitation: this validates the package/component surface against haskell.nix and the package/module surface against the Cabal manifest. It compares names only and does not show that the package's modules compile.
 
 ## Stackage Dependency Closure
 

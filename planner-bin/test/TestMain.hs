@@ -3,15 +3,16 @@ module Main (main) where
 import Control.Exception (bracket, try)
 import qualified Data.ByteString as BS
 import Data.Functor.Identity (runIdentity)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import qualified Data.Map.Strict as Map
+import Data.Maybe (fromMaybe)
 import qualified Data.Set as Set
 import Distribution.PackageDescription.PrettyPrint (showGenericPackageDescription)
 import Distribution.Parsec (simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Distribution.Types.PackageName (mkPackageName)
 import Distribution.Version (anyVersion, earlierVersion, mkVersion)
-import Penance.Backpack (ComponentLinks (..), IncludeRename (..), Instantiation (..), componentLinks)
+import Penance.Backpack
 import Penance.Blake3 (hashHex)
 import Penance.BoundRelaxation
 import Penance.CabalPlan
@@ -63,6 +64,7 @@ import Penance.Types
 import Penance.Utf8 (decodeUtf8, decodeUtf8Indexed, encodeUtf8)
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
 import Paths_penance_planner (getDataFileName)
+import SplicesTest (spliceTests)
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removeFile, removePathForcibly)
 import System.FilePath (replaceExtension, (</>))
 import System.IO (hClose, openTempFile)
@@ -78,6 +80,7 @@ main =
         , jsonTests
         , utf8Tests
         , pragmaTests
+        , spliceTests
         , cabalProjectTests
         , repentProjectTests
         , configuredPackageTests
@@ -307,20 +310,45 @@ backpackTests =
     "Backpack instantiations"
     [ testCase "each program gets the unit Cabal planned for its implementation" $ do
         links <- traverse (traverse (either assertFailure pure)) =<< linksFor "accepted" id
-        [ (name, map instantiationUnitId (linkInstantiations link), concatMap renameModules (linkRenames link))
+        [ (name, map instantiationUnitId (linkInstantiations link), map renameModules (linkRenames link))
           | (name, link) <- links
           , not (null (linkInstantiations link))
           ]
-          @?= [ ("exe:list-user", ["backpack-multi-instance-0.1.0.0-inplace+BuuYa74wNjX6tJ7cFdiQHB"], [("Impl.ListMap", "Data.MyAbstractMap")])
-              , ("exe:tagged-user", ["backpack-multi-instance-0.1.0.0-inplace+YGumknq2934iWM4UyEEtP"], [("Impl.TaggedMap", "Data.MyAbstractMap")])
+          @?= [ ("exe:list-user", [Just "backpack-multi-instance-0.1.0.0-inplace+BuuYa74wNjX6tJ7cFdiQHB"], [VisibleAs [("Impl.ListMap", "Data.MyAbstractMap")]])
+              , ("exe:tagged-user", [Just "backpack-multi-instance-0.1.0.0-inplace+YGumknq2934iWM4UyEEtP"], [VisibleAs [("Impl.TaggedMap", "Data.MyAbstractMap")]])
               ]
     , testCase "a signature without an implementation is rejected" $ do
         links <- linksFor "rejected" (replaceAll "Impl.ListMap as Data.MyAbstractMap" "Impl.ListMap as Other.Name")
         case lookup "exe:list-user" links of
-          Just (Left message) -> assertBool message ("no local dependency implements" `isInfixOf` message)
+          Just (Left message) -> assertBool message ("not solved" `isInfixOf` message)
           _ -> assertFailure "missing implementation was accepted"
+    , testCase "`requires` fills a signature with a module of another name" $ do
+        links <-
+          linksFor "requires" . replaceAll "(Impl.ListMap as Data.MyAbstractMap)" $
+            "(Impl.ListMap as Chosen), backpack-multi-instance (UsesSignature as Renamed) requires (Data.MyAbstractMap as Chosen)"
+        link <- maybe (assertFailure "no list-user") (either assertFailure pure) (lookup "exe:list-user" links)
+        [(instantiationUnitId unit, instantiationModules unit) | unit <- linkInstantiations link]
+          @?= [(Just "backpack-multi-instance-0.1.0.0-inplace+BuuYa74wNjX6tJ7cFdiQHB", Just [("UsesSignature", "Renamed")])]
+    , testCase "`requires` must name a signature" $ do
+        links <-
+          linksFor "unknown-requires" . replaceAll "(Impl.ListMap as Data.MyAbstractMap)" $
+            "(Impl.ListMap as Data.MyAbstractMap), backpack-multi-instance requires (Typo as Data.MyAbstractMap)"
+        case lookup "exe:list-user" links of
+          Just (Left message) -> assertBool message ("not a signature" `isInfixOf` message)
+          _ -> assertFailure "unknown signature was accepted"
+    , testCase "`mixins` of an external library reach the compiler" $ do
+        links <-
+          linksFor "external" . replaceAll "(Impl.ListMap as Data.MyAbstractMap)" $
+            "(Impl.ListMap as Data.MyAbstractMap), base hiding (Prelude), base (Prelude as Base.Prelude)"
+        link <- maybe (assertFailure "no list-user") (either assertFailure pure) (lookup "exe:list-user" links)
+        [renameModules rename | rename <- linkRenames link, "base-" `isPrefixOf` renameUnitId rename]
+          @?= [VisibleExcept ["Prelude"], VisibleAs [("Prelude", "Base.Prelude")]]
     ]
   where
+    externalLibraries plan =
+      [ ExternalLibrary (externalUnitName unit) (fromMaybe "lib" (externalUnitComponent unit)) (renderUnitId (externalUnitId unit))
+      | unit <- resolvedExternalUnits plan
+      ]
     linksFor label edit = do
       planText <- readUtf8File =<< getDataFileName "test/data/backpack/plan.json"
       cabalText <- readUtf8File =<< getDataFileName "test/data/backpack/backpack-multi-instance.cabal"
@@ -333,8 +361,8 @@ backpackTests =
         writeUtf8File (root </> "backpack-multi-instance.cabal") (edit cabalText)
         packages <- readProjectPackages compiler plan root
         pure
-          [ (renderLockComponentName (lockComponentName component), componentLinks plan packages component)
-          | component <- concatMap lockComponents packages
+          [ (name, componentLinks plan (externalLibraries plan) packages ("backpack-multi-instance", name))
+          | name <- map (renderLockComponentName . lockComponentName) (concatMap lockComponents packages)
           ]
 
 ghcMakefileTests :: TestTree

@@ -1,0 +1,12 @@
+#!/bin/sh
+# What an autoconf script would do: a header, and settings for the compilers.
+# Cabal runs it in the build directory.
+set -e
+source="$(dirname "$0")"
+mkdir -p include
+sed 's/@ANSWER@/42/' "$source/include/config.h.in" > include/config.h
+cat > configured.buildinfo <<'INFO'
+cpp-options: -DFROM_BUILDINFO=7
+cc-options: -DBIAS=1
+c-sources: cbits/found.c
+INFO

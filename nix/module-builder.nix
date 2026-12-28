@@ -9,6 +9,20 @@
   stdDevGhcOptions,
   sanitizeName,
   shellArrayLines,
+  componentFlagValues,
+  componentExtensionFlags,
+  componentCabalGhcOptions,
+  componentDependencyNames,
+  componentHaskellForeignFlags,
+  componentHoles,
+  componentOtherFiles,
+  componentSourceProjection,
+  componentCCompileFlags,
+  componentLinkFlags,
+  contentAddressedAttrs,
+  packageSetup,
+  runtimeWrapperArgsFor,
+  generatedSourceDirs,
 }:
 
 {
@@ -19,77 +33,193 @@
   runExecutables,
   pkg,
   component,
+  externalContext,
+  # Component builds of the project. Libraries this program does not compile
+  # itself come from here.
+  packageBuilds,
+  dependencyOptions,
 }:
 let
-  label = "${pkg.name}:${component.name}";
-  unsupported = reason: throw "penanceProject: module mode cannot build `${label}`: ${reason}";
-  unitsById = builtins.listToAttrs (
-    map (unit: {
-      name = unit.unitId;
-      value = unit;
-    }) (lock.externalUnits or [ ])
-  );
-  dependencyName = dependency: builtins.head (lib.splitString " " dependency);
-  dependsOnLibrary = builtins.elem pkg.name (map dependencyName (component.dependencies or [ ]));
-  libraries = builtins.filter (candidate: candidate.name == "lib") pkg.components;
-  components = lib.optionals dependsOnLibrary libraries ++ [ component ];
-  otherLocal = builtins.filter (
-    name: name != pkg.name && builtins.any (candidate: candidate.name == name) lock.packages
-  ) (lib.concatMap (item: map dependencyName (item.dependencies or [ ])) components);
-  sublibraries = builtins.filter (lib.hasPrefix "${pkg.name}:") (
-    lib.concatMap (item: map dependencyName (item.dependencies or [ ])) components
-  );
-  directUnits = map (unitId: unitsById.${unitId}) (
-    lib.unique (lib.concatMap (item: item.externalDepends or [ ]) components)
-  );
-  hackageUnits = builtins.filter (unit: unit.source != "ghc-boot") directUnits;
-  foreign = builtins.any (item: (item.cSources or [ ]) != [ ]) components;
-  languages = lib.unique (map (item: item.defaultLanguage or null) components);
-  # One flag list covers every module, so settings must agree across components.
-  uniform =
-    field:
-    lib.length (lib.unique (map (item: lib.sort lib.lessThan (item.${field} or [ ])) components)) == 1;
-  supported =
-    if otherLocal != [ ] then
-      unsupported "it depends on local package `${builtins.head otherLocal}`"
-    else if hackageUnits != [ ] then
-      unsupported "it depends on Hackage package `${(builtins.head hackageUnits).name}`"
-    else if foreign then
-      unsupported "C sources are not supported"
-    else if
-      builtins.any (item: item ? instantiations || (item.signatures or [ ]) != [ ]) components
-    then
-      unsupported "Backpack is not supported"
-    else if sublibraries != [ ] then
-      unsupported "it depends on sublibrary `${builtins.head sublibraries}`"
-    else if pkg.path != "." then
-      unsupported "its package is not at the project root"
-    else if
-      lib.length languages != 1
-      || !(uniform "defaultExtensions")
-      || !(uniform "ghcOptions")
-      || !(uniform "cppOptions")
-    then
-      unsupported "its library and program use different compiler settings"
-    else
-      true;
+  componentBuilds = packageBuilds.${pkg.name}.components;
+  ownLibrary = lib.findFirst (candidate: candidate.name == "lib") null pkg.components;
+  present = value: value != null && value != [ ];
+  usesMixins =
+    item:
+    componentHoles item != [ ]
+    || present (item.instantiations or null)
+    || present (item.mixins or null);
 
-  packageFlags = lib.concatMap (name: [
-    "-package"
-    name
-  ]) (lib.unique ([ "base" ] ++ map (unit: unit.name) directUnits));
-  ghcFlags = [
-    "-hide-all-packages"
-    "-no-user-package-db"
-  ]
-  ++ packageFlags
-  ++ lib.optional (builtins.head languages != null) "-X${builtins.head languages}"
-  ++ map (extension: "-X${extension}") (component.defaultExtensions or [ ])
-  ++ stdDevGhcOptions
-  ++ map (option: "-optP${option}") (component.cppOptions or [ ])
-  ++ (component.ghcOptions or [ ])
-  ++ ghcOptions;
-  sourceDirs = lib.unique (lib.concatMap (item: item.sourceDirs or [ "." ]) components);
+  # The package's own library is compiled along with the program, one derivation
+  # per module, if one list of flags fits both and it needs nothing but Haskell.
+  agree =
+    field:
+    lib.sort lib.lessThan (ownLibrary.${field} or [ ])
+    == lib.sort lib.lessThan (component.${field} or [ ]);
+  setup = packageSetup {
+    inherit
+      hpkgs
+      externalContext
+      srcPath
+      pkg
+      packageBuilds
+      dependencyOptions
+      ;
+  };
+  setupFlags =
+    extension:
+    lib.optional (setup != null) "@${setup}/flags/${sanitizeName component.name}.${extension}";
+  # A directory of the package's files, with those its setup script made.
+  withSetup =
+    files:
+    if setup == null then
+      files
+    else
+      pkgs.runCommand "penance-${sanitizeName pkg.name}-files" contentAddressedAttrs ''
+        cp -R ${files} "$out"
+        chmod -R u+w "$out"
+        cp -R ${setup}/source/. "$out"
+      '';
+  compilesLibrary =
+    ownLibrary != null
+    && setup == null
+    && builtins.elem pkg.name (componentDependencyNames component)
+    && !(usesMixins ownLibrary)
+    && !(usesMixins component)
+    && !(builtins.any (field: present (ownLibrary.${field} or null)) [
+      "cSources"
+      "ldOptions"
+      "extraLibs"
+      "extraLibDirs"
+      "frameworks"
+      "extraFrameworkDirs"
+    ])
+    && ownLibrary.defaultLanguage or null == component.defaultLanguage or null
+    && agree "defaultExtensions"
+    && agree "ghcOptions"
+    && agree "cppOptions"
+    && agree "includeDirs"
+    && agree "includes";
+  components = lib.optional compilesLibrary ownLibrary ++ [ component ];
+  # Everything the compiled modules may import from other libraries.
+  imports = component // {
+    dependencies = builtins.filter (
+      dependency:
+      !(compilesLibrary && componentDependencyNames { dependencies = [ dependency ]; } == [ pkg.name ])
+    ) (lib.unique (lib.concatMap (item: item.dependencies or [ ]) components));
+    externalDepends = lib.unique (lib.concatMap (item: item.externalDepends or [ ]) components);
+  };
+  flagValuesFor =
+    localDbAttr:
+    componentFlagValues {
+      inherit
+        externalContext
+        pkg
+        componentBuilds
+        packageBuilds
+        localDbAttr
+        ;
+      component = imports;
+    };
+  # Modules without splices see only interfaces of other libraries.
+  ifaceValues = flagValuesFor "dbIface";
+  fullValues = flagValuesFor "dbFull";
+  packageInputs =
+    values:
+    map (unitId: externalContext.slices.${unitId}) values.closureHackageUnitIds
+    ++ values.localDbs
+    ++ map lib.getDev buildInputs
+    ++ map lib.getBin nativeBuildInputs
+    ++ lib.optional (setup != null) setup;
+  ghcFlags =
+    values:
+    values.flags
+    ++ componentExtensionFlags component
+    ++ componentHaskellForeignFlags component
+    ++ map (input: "-I${lib.getDev input}/include") buildInputs
+    ++ stdDevGhcOptions
+    ++ componentCabalGhcOptions component
+    ++ setupFlags "ghc"
+    ++ ghcOptions;
+  inputArguments =
+    option: values: lib.concatMapStringsSep " " (input: "${option} ${input}") (packageInputs values);
+  packageRoot = if pkg.path == "." then srcPath else srcPath + "/${pkg.path}";
+  sourceDirs =
+    lib.unique (lib.concatMap (item: item.sourceDirs or [ "." ]) components)
+    ++ lib.concatMap (
+      item:
+      generatedSourceDirs {
+        inherit
+          hpkgs
+          externalContext
+          srcPath
+          pkg
+          setup
+          ;
+        component = item;
+        inherit (dependencyOptions) buildInputs;
+      }
+    ) components;
+  # Modules are not compiled in a standard environment, which would bring these.
+  buildInputs = lib.closePropagation dependencyOptions.buildInputs;
+  inherit (dependencyOptions) nativeBuildInputs;
+
+  # Only for the last step.
+  foreignSource = withSetup (
+    componentSourceProjection srcPath pkg (component // { sourceDirs = [ ]; })
+  );
+  cObjects =
+    pkgs.runCommand "penance-${sanitizeName pkg.name}-${sanitizeName component.name}-c-objects"
+      (
+        {
+          nativeBuildInputs = [ hpkgs.ghc ] ++ nativeBuildInputs;
+          inherit (dependencyOptions) buildInputs;
+        }
+        // contentAddressedAttrs
+      )
+      ''
+        mkdir "$out"
+        cd ${foreignSource}
+        c_flags=(
+        ${shellArrayLines (
+          componentCCompileFlags component
+          ++ map (input: "-optc-I${lib.getDev input}/include") buildInputs
+          ++ setupFlags "cc"
+        )}
+        )
+        ${lib.concatStrings (
+          lib.imap0 (index: source: ''
+            ghc -c "''${c_flags[@]}" ${lib.escapeShellArg source} -o "$out/${toString index}.o"
+          '') (component.cSources or [ ])
+        )}
+        ${lib.optionalString (setup != null) ''
+          : > "$out/extra"
+          index=0
+          while IFS= read -r c_source; do
+            ghc -c "''${c_flags[@]}" "$c_source" -o "$out/setup-$index.o"
+            printf '"%s"\n' "$out/setup-$index.o" >> "$out/extra"
+            index=$((index + 1))
+          done < ${setup}/flags/${sanitizeName component.name}.c-sources
+        ''}
+      '';
+  hasCSources = present (component.cSources or null) || setup != null;
+  linkFlags =
+    lib.imap0 (index: _: "${cObjects}/${toString index}.o") (component.cSources or [ ])
+    ++ lib.optional (setup != null) "@${cObjects}/extra"
+    ++ componentLinkFlags foreignSource component
+    ++ setupFlags "ld"
+    ++ lib.concatMap (input: [
+      "-L${lib.getLib input}/lib"
+      "-optl-Wl,-rpath,${lib.getLib input}/lib"
+    ]) buildInputs;
+  linkInputs =
+    lib.optional hasCSources cObjects
+    ++ lib.optional (setup != null) setup
+    ++ lib.optional (componentLinkFlags foreignSource component != [ ]) foreignSource
+    ++ map lib.getLib buildInputs;
+  runtimeWrapperArgs = runtimeWrapperArgsFor dependencyOptions;
+
+  # What a splice, `#include` or `capi` import may read.
+  otherFiles = withSetup (componentOtherFiles srcPath pkg components);
   rootModules = lib.concatMap (item: item.modules or [ ]) components;
   binName = lib.last (lib.splitString ":" component.name);
   name = "penance-${sanitizeName pkg.name}-${sanitizeName component.name}-dyndrv";
@@ -110,8 +240,11 @@ let
     penancePlanner
     pkgs.coreutils
     pkgs.findutils
+    pkgs.gnugrep
+    pkgs.gnused
     pkgs.nix
-  ];
+  ]
+  ++ nativeBuildInputs;
 
   # Defines `emit_root WORK OUT`, which plans the program in directory WORK and
   # writes the root derivation to OUT. WORK/module-plan.json holds the plan.
@@ -119,9 +252,14 @@ let
     emit_root() {
       local work="$1" root_out="$2"
       mkdir -p "$work/make-build"
-      cp -R ${srcPath} "$work/source"
+      cp -R ${packageRoot} "$work/source"
       chmod -R u+w "$work/source"
-      cp ${pkgs.writeText "penance-lowered-lock.json" (builtins.toJSON lock)} "$work/penance.lock"
+      ${lib.optionalString (
+        setup != null
+      ) ''cp -R ${setup}/source/. "$work/source" && chmod -R u+w "$work/source"''}
+      cp ${
+        pkgs.writeText "penance-lowered-lock.json" (builtins.toJSON (lock // { packages = [ pkg ]; }))
+      } "$work/penance.lock"
       (
         cd "$work/source"
         source_dirs=(
@@ -130,8 +268,15 @@ let
         root_modules=(
     ${shellArrayLines rootModules}
         )
+        package_flags=()
+        ${ifaceValues.packageFlagsShell}
         ghc_flags=(
-    ${shellArrayLines ghcFlags}
+    ${shellArrayLines (ghcFlags ifaceValues)}
+          "''${package_flags[@]}"
+        )
+        full_ghc_flags=(
+    ${shellArrayLines (ghcFlags fullValues)}
+          "''${package_flags[@]}"
         )
         dep_flags=("''${ghc_flags[@]}" -dep-suffix "" -include-pkg-deps -odir "$work/make-build" -hidir "$work/make-build")
         for source_dir in "''${source_dirs[@]}"; do
@@ -164,6 +309,7 @@ let
           --component ${lib.escapeShellArg component.name} \
           --out "$work/module-plan.json"
         printf '%s\n' "''${ghc_flags[@]}" > "$work/ghc-flags.txt"
+        printf '%s\n' "''${full_ghc_flags[@]}" > "$work/full-ghc-flags.txt"
         penance-plan emit-bench-dyndrv \
           --module-plan "$work/module-plan.json" \
           --src-root "$PWD" \
@@ -171,10 +317,17 @@ let
           --system ${lib.escapeShellArg pkgs.stdenv.hostPlatform.system} \
           --nix-bin ${pkgs.nix}/bin/nix \
           --builder ${lib.escapeShellArg "${pkgs.bash}/bin/bash"} \
-          --path ${lib.escapeShellArg (lib.makeBinPath toolDrvs)} \
+          --path ${lib.escapeShellArg (lib.makeBinPath (toolDrvs ++ nativeBuildInputs))} \
           --ghc-flags "$work/ghc-flags.txt" \
+          --full-ghc-flags "$work/full-ghc-flags.txt" \
+          --library-path ${lib.escapeShellArg (lib.concatStringsSep ":" fullValues.localDynamicLibraryDirs)} \
+          ${inputArguments "--iface-input" ifaceValues} \
+          ${inputArguments "--full-input" fullValues} \
+          --files ${otherFiles} \
+          --link-flags ${pkgs.writeText "link-flags" (lib.concatLines linkFlags)} \
+          ${lib.concatMapStringsSep " " (input: "--link-input ${input}") linkInputs} \
           --bin-name ${lib.escapeShellArg binName} \
-          ${lib.optionalString runExecutables "--run-program"} \
+          ${lib.optionalString (runExecutables && runtimeWrapperArgs == [ ]) "--run-program"} \
           ${lib.concatMapStringsSep " " (
             tool: "--tool-drv ${lib.escapeShellArg (builtins.unsafeDiscardStringContext tool.drvPath)}"
           ) toolDrvs}
@@ -199,12 +352,20 @@ let
         cp "$TMPDIR/root.drv" "$out"
       '';
   planner = mkPlanner "${name}-planner.drv";
+  program =
+    pkgs.runCommand name
+      { nativeBuildInputs = lib.optional (runtimeWrapperArgs != [ ]) pkgs.makeWrapper; }
+      ''
+        mkdir -p "$out"
+        cp -R ${builtins.outputOf (builtins.unsafeDiscardOutputDependency planner.outPath) "out"}/. "$out/"
+        ${lib.optionalString (runtimeWrapperArgs != [ ]) ''
+          chmod -R u+w "$out"
+          wrapProgram "$out/bin/${binName}" ${lib.escapeShellArgs runtimeWrapperArgs}
+          ${lib.optionalString runExecutables ''"$out/bin/${binName}" > "$out/output.txt"''}
+        ''}
+      '';
 in
-assert supported;
-(pkgs.runCommand name { } ''
-  mkdir -p "$out"
-  cp -R ${builtins.outputOf (builtins.unsafeDiscardOutputDependency planner.outPath) "out"}/. "$out/"
-'')
+program
 // {
   inherit
     planner

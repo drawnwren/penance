@@ -1,0 +1,28 @@
+cabal-version: 3.8
+name: made
+version: 0.1.0.0
+build-type: Custom
+license: MIT
+
+custom-setup
+  setup-depends: base >=4.20 && <5, Cabal, directory, filepath
+
+flag loud
+  default: False
+  manual: True
+
+library
+  exposed-modules: Made
+  other-modules: Made.Early, Made.Late
+  autogen-modules: Made.Early
+  hs-source-dirs: src
+  build-depends: base >=4.20 && <5, configured
+  if flag(loud)
+    cpp-options: -DLOUD
+  default-language: Haskell2010
+
+executable made
+  main-is: Main.hs
+  hs-source-dirs: exe
+  build-depends: base >=4.20 && <5, made
+  default-language: Haskell2010

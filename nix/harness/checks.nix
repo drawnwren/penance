@@ -223,6 +223,13 @@ forAllSystems (
       penanceLib = self.lib.${system};
       lockFile = "penance-9.14.lock";
     };
+    backpack-layers = self.packages.${system}.penanceBackpackLayers;
+    features-9_14 = self.packages.${system}.penanceGhc914;
+    custom-setup = self.packages.${system}.penanceCustomSetup;
+    generated-modules = self.packages.${system}.penanceGeneratedModules;
+    backpack-projection = self.packages.${system}.penanceBackpackProjection;
+    backpack-mixins = self.packages.${system}.penanceBackpackMixins;
+    backpack-rebuild-matrix = self.packages.${system}.penanceBackpackRebuildMatrix;
     splice-depends = import ./splice-depends.nix {
       inherit (pkgs) lib;
       inherit pkgs;
@@ -474,10 +481,12 @@ forAllSystems (
             "M2-lowerer-equality",
             "M3-cachix-realisation-anchor",
             "M4-dynamic-derivation-emission",
+            "M4-generated-modules",
             "M4-granularity-equivalence",
             "M4-hs-boot-th-classification",
             "M4-hs-boot-th-proof",
             "M4-module-cutoff-30",
+            "M4-module-dependencies",
             "M5-backpack-dev-projection",
             "M5-backpack-rebuild-matrix",
             "M6-cross-cuda-hil",
@@ -494,7 +503,7 @@ forAllSystems (
             and all(.phases[]; has("id") and has("milestone") and has("status") and has("required"))
             and all(.phases[]; .required == true)
             and ([.phases[] | select(.status == "comparison").id] | sort) == ["M4-hs-boot-th-classification", "M4-module-cutoff-30"]
-            and ([.phases[] | select(.status == "proof").id] | sort) == ["M2-lowerer-equality", "M4-dynamic-derivation-emission", "M4-granularity-equivalence", "M4-hs-boot-th-proof"]
+            and ([.phases[] | select(.status == "proof").id] | sort) == ["M1-backpack-unit-id-substitution", "M2-lowerer-equality", "M4-dynamic-derivation-emission", "M4-generated-modules", "M4-granularity-equivalence", "M4-hs-boot-th-proof", "M4-module-dependencies", "M5-backpack-dev-projection", "M5-backpack-rebuild-matrix"]
             and all(.phases[]; .status == "failing" or .status == "proof" or .status == "comparison")
             and all(.phases[];
               if .status == "failing" then

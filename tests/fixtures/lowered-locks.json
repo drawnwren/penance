@@ -317,6 +317,9 @@
             "sourceDirs": [
               "app"
             ],
+            "spliceDepends": [
+              "local-th-producer"
+            ],
             "unitId": "local-th-consumer-0.1.0.0-inplace-local-th-consumer"
           }
         ],
@@ -1245,6 +1248,7 @@
             "sourceDirs": [
               "src"
             ],
+            "spliceDepends": [],
             "unitId": "penance-bench-0.1.0.0-inplace"
           },
           {

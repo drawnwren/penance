@@ -1,0 +1,3 @@
+signature Count where
+
+count :: Int -> Int

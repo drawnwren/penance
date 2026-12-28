@@ -18,13 +18,13 @@
       "id": "M1-backpack-unit-id-substitution",
       "milestone": "M1",
       "title": "Backpack unit ID and substitution lock fixture",
-      "status": "failing",
+      "status": "proof",
       "comparison": "backpack-unit-id-substitution-lock",
-      "penanceAttr": null,
+      "penanceAttr": "repentBench",
       "haskellNixAttr": null,
       "required": true,
-      "failure": "The lock suite does not yet include a Backpack fixture proving stable unit IDs, hole substitutions, and instantiated unit references.",
-      "notes": "Add a committed golden lock fixture and convert this row to a measured comparison when the fixture is checked by repent."
+      "failure": null,
+      "notes": "repent recomputes the unit ID of each instantiation from its hole substitution, compares it with Cabal's plan, and checks the committed locks of two Backpack fixtures byte for byte."
     },
     {
       "id": "M1-target-flag-divergence",
@@ -53,14 +53,14 @@
     {
       "id": "M2-lowerer-equality",
       "milestone": "M2",
-      "title": "Wasm and pure-Nix lowerer equality",
+      "title": "Wasm lowerer golden output",
       "status": "proof",
       "comparison": "wasm-nix-lowerer-golden-equality",
       "penanceAttr": "penanceLowererWasmProvenance",
       "haskellNixAttr": null,
       "required": true,
       "failure": null,
-      "notes": "DeepSeq-compares the typed GHC-Wasm lock lowerer with the pure-Nix lock lowerer for simple-lib, an external Hackage unit, and the benchmark component graph. A compiler-field mutation is the negative twin."
+      "notes": "Compares the output of the committed Wasm lowerer with golden files for several fixtures. A stale lock is the negative twin."
     },
     {
       "id": "M2-dev-shell-zero-external-builds",
@@ -147,28 +147,52 @@
       "notes": "Builds the benchmark program in component and module mode from one lock and compares their output."
     },
     {
+      "id": "M4-module-dependencies",
+      "milestone": "M4",
+      "title": "Module builds with dependencies",
+      "status": "proof",
+      "comparison": "module-dependencies",
+      "penanceAttr": "penanceModuleDependencies",
+      "haskellNixAttr": null,
+      "required": true,
+      "failure": null,
+      "notes": "Module mode on a nested package that uses a Hackage package, another local package, a sublibrary, splices, and differing compiler settings. A body edit in the local dependency reaches only the module that runs it."
+    },
+    {
+      "id": "M4-generated-modules",
+      "milestone": "M4",
+      "title": "Generated modules and file inputs in module mode",
+      "status": "proof",
+      "comparison": "generated-modules",
+      "penanceAttr": "penanceGeneratedModulesDyndrv",
+      "haskellNixAttr": null,
+      "required": true,
+      "failure": null,
+      "notes": "Modules made by alex, happy, hsc2hs, c2hs and Cabal, headers, and splices that read package files. A parser edit reaches only the parser and its importers."
+    },
+    {
       "id": "M5-backpack-rebuild-matrix",
       "milestone": "M5",
       "title": "Backpack body, type, and signature rebuild matrix",
-      "status": "failing",
+      "status": "proof",
       "comparison": "backpack-rebuild-matrix",
-      "penanceAttr": null,
+      "penanceAttr": "penanceBackpackRebuildMatrix",
       "haskellNixAttr": null,
       "required": true,
-      "failure": "The Backpack suite builds a multi-instantiation fixture but does not yet prove rebuild scope for implementation body edits, type changes, and signature changes.",
-      "notes": "Add edit-class fixtures and assert the exact indefinite and instantiated units rebuilt."
+      "failure": null,
+      "notes": "Edits an implementation body, an implementation interface, and a signature, and asserts which content-addressed outputs change: indefinite unit, implementations, both instantiations, and compiled programs."
     },
     {
       "id": "M5-backpack-dev-projection",
       "milestone": "M5",
       "title": "Backpack development projection",
-      "status": "failing",
+      "status": "proof",
       "comparison": "backpack-dev-projection",
-      "penanceAttr": null,
+      "penanceAttr": "penanceBackpackProjection",
       "haskellNixAttr": null,
       "required": true,
-      "failure": "The suite does not yet prove that HLS and development projections can expose indefinite units and instantiated units in a usable shape.",
-      "notes": "Add an editor-oriented projection check once the lock graph exposes the required unit metadata."
+      "failure": null,
+      "notes": "`repent projection` on two Backpack fixtures. Cabal builds and runs the result, multi-repl loads all of it, and HLS checks every source file of the project."
     },
     {
       "id": "M6-cross-cuda-hil",

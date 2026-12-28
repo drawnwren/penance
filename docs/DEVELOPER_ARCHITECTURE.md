@@ -93,10 +93,11 @@ flowchart TB
     direction LR
     unit["static unit/component builders"]:::implemented
     dyndrv["module dynamic derivations"]:::partial
-    backpack["Backpack unit builders"]:::planned
+    backpack["Backpack unit builders"]:::implemented
     nixlower --> unit
     wasmlower --> dyndrv
-    nixlower -.-> backpack
+    nixlower --> backpack
+    backpack --> unit
   end
 
   subgraph Use["Use and deployment"]
@@ -278,7 +279,7 @@ flowchart LR
   targets["target toolchain tuples"]:::external --> solver
   solver --> plan["ElaboratedInstallPlan"]:::planned
   plan --> ordinary["ordinary component units"]:::planned
-  plan --> indefinite["indefinite Backpack units"]:::planned
+  plan --> indefinite["indefinite Backpack units"]:::implemented
   plan --> inst["Backpack instantiation units"]:::planned
   ordinary --> lock["canonical penance.lock v2"]:::planned
   indefinite --> lock
@@ -328,16 +329,33 @@ recursive component attrset for every local package.
 `buildLocalLibrary` builds a derivation with separate `iface` and `out`
 outputs, both content-addressed. It compiles the real sources for objects,
 then passes the real `.hi` files through `penance-iface-canon`, a GHC-Wasm
-program linked against the GHC libraries. Two composed package databases
-expose the split:
+program linked against the GHC libraries. wasmtime compiles that program to
+machine code once, in its own derivation. Each output has a package database
+with only this library:
 
-- `dbIface` contains interface-only registrations for downstream compilation.
-- `dbFull` contains objects and libraries for Template Haskell and linking.
+- `dbIface`, the `iface` output, has interfaces, for downstream compilation.
+- `dbFull`, the `out` output, has the code, for Template Haskell and linking.
 
-A component using Template Haskell compiles against `dbFull` of the libraries in
-`x-splice-depends`, or of all of them without that field. On Linux, `iface`
-also holds an empty shared library with the real one's name. Dependents link it,
-so GHC can load them for a splice without their depending on its code.
+A user names the database of every library in its closure. One derivation that
+merged them would have to be built after each edit, and Nix asks every binary
+cache about each build it starts, which can take longer than the build.
+
+A component using Template Haskell compiles against `dbFull` of the libraries
+its splices may run, and `dbIface` of the others. `x-splice-depends` names them,
+or else `Penance.Splices` finds them: it collects the names in splices, looks up
+which imports can provide them, and follows the component's own modules. Where
+that is unclear, the component gets the code of every library. A wrong guess
+cannot give a stale result, because GHC fails to load code it was not given.
+
+Only a library that `dynamicPackages` selects has a dynamic version, which
+takes a second copy of every object. Those are the libraries splices may run,
+what those use, and all libraries where something compiles with `-dynamic-too`:
+Cabal for a setup script, module mode with splices, and incremental builds.
+Programs on Darwin link shared libraries, so there every library has one. On
+Linux, `iface` then also holds an empty shared library with the real one's name.
+Dependents link it, so GHC can load them for a splice without their depending on
+its code. Without a dynamic version, a component's splices run its own modules
+from bytecode (`-fprefer-byte-code`), which is quicker than compiling them twice.
 
 The canonicalizer deserializes the complete `ModIface` and preserves the
 producer magic, interface version, build way, declarations, exports,
@@ -378,9 +396,11 @@ flowchart LR
 ### Executables, tests, and benchmarks
 
 `buildLocalProgram` separates compilation from linking. Compilation consumes
-the local library's `dbIface`; linking consumes `dbFull`. A dependency body
+the `dbIface` of local libraries; linking consumes `dbFull`. A dependency body
 edit can therefore preserve the program compile derivation while still
-relinking against the changed library.
+relinking against the changed library. A program that is only `Main` compiles
+and links in one derivation. That saves the binary cache lookups of a second
+one, at the price of compiling `Main` again after a library body edit.
 
 ```mermaid
 flowchart LR
@@ -398,15 +418,16 @@ flowchart LR
 ```
 
 Supported general component kinds are library, executable, test suite, and
-benchmark. Foreign libraries, sublibraries with complete unit semantics,
-custom setup behavior, and full arbitrary Hackage solving remain target work.
+benchmark, including sublibraries. Foreign libraries remain target work. A
+package with a setup script gets one more derivation, which runs it; its results
+are inputs of the package's components.
 
 ## Module dynamic-derivation backend
 
-The Sandstone-like mechanism is real but specialized. The flake exposes it for
-the benchmark, the 30-module cutoff fixture, and the `hs-boot`/Template Haskell
-fixture. `packageAttrsFromLock` does not yet route arbitrary
-`granularity = "module"` units through it.
+`nix/module-builder.nix` builds the programs of a project with `mode = "module"`
+this way. Libraries come from the static builder, except that of the program's
+own package, which is split up as well. Programs the planner cannot model are
+built by the static builder, with a warning.
 
 ```mermaid
 flowchart TB
@@ -482,31 +503,29 @@ flowchart LR
 
 Template Haskell edges are intentionally stronger: a module that must execute
 dependency code consumes object/full database inputs. `.hs-boot` gets a boot
-interface derivation. Generated sources, source plugins, complicated custom
-setup behavior, and Cabal-accurate demotion rules are not yet general.
+interface derivation. `alex`, `happy` and `hsc2hs` modules get a derivation each.
+Source plugins are not yet general.
 
 ## Backpack
 
 The Wasm planner reads signatures and mixins from the `.cabal` file and matches
-them to the instantiations Cabal solved. The lock-backed builder does not yet create Cabal-accurate indefinite
-and instantiated unit derivations.
-
-The target graph treats instantiations as independent units:
+them to the instantiations Cabal solved. `nix/component-builder.nix` typechecks
+an indefinite library once and compiles each instantiation as its own unit:
 
 ```mermaid
 flowchart LR
-  hsig["signature S.hsig"]:::external --> indef["indefinite unit U[S]"]:::planned
+  hsig["signature S.hsig"]:::external --> indef["indefinite unit U[S]"]:::implemented
   body["ordinary modules"]:::external --> indef
-  implA["implementation unit A"]:::planned --> instA["U[S=A]"]:::planned
-  implB["implementation unit B"]:::planned --> instB["U[S=B]"]:::planned
+  implA["implementation unit A"]:::implemented --> instA["U[S=A]"]:::implemented
+  implB["implementation unit B"]:::implemented --> instB["U[S=B]"]:::implemented
   indef --> instA
   indef --> instB
-  substA["ModuleSubst S -> A.Module"]:::planned --> instA
-  substB["ModuleSubst S -> B.Module"]:::planned --> instB
-  instA --> appA["consumer A"]:::planned
-  instB --> appB["consumer B"]:::planned
-  projection["HLS default-instantiation projection"]:::planned
-  indef -.-> projection
+  substA["ModuleSubst S -> A.Module"]:::implemented --> instA
+  substB["ModuleSubst S -> B.Module"]:::implemented --> instB
+  instA --> appA["consumer A"]:::implemented
+  instB --> appB["consumer B"]:::implemented
+  projection["repent projection for HLS"]:::implemented
+  indef --> projection
 
   classDef implemented fill:#d1fae5,stroke:#047857,color:#052e16,stroke-width:2px;
   classDef partial fill:#fef3c7,stroke:#b45309,color:#451a03,stroke-width:2px;
@@ -514,9 +533,9 @@ flowchart LR
   classDef external fill:#e5e7eb,stroke:#4b5563,color:#111827,stroke-width:1px;
 ```
 
-`ElaboratedInstallPlan`, `OpenUnitId`, `ModuleSubst`, and Cabal-compatible unit
-IDs must come from the lock tool. Backpack units stay unit-granular initially;
-dynamic module derivations are reserved for ordinary local units.
+Unit IDs are Cabal's own; see [Backpack](BACKPACK.md) for how the substitutions
+are found and what is not supported. Backpack units stay unit-granular; dynamic
+module derivations are reserved for ordinary local units.
 
 ## Development shell
 
@@ -538,7 +557,7 @@ flowchart LR
   local["selected package sources"]:::external --> cabalbuild["cabal build <package>"]:::external
   packageShell --> cabalbuild
   localClosure --> nixbuild["separate package derivations"]:::implemented
-  projection["Backpack HLS projection"]:::planned -.-> packageShell
+  projection["repent projection"]:::implemented --> packageShell
   tools["warp + msc tools"]:::planned -.-> packageShell
 
   classDef implemented fill:#d1fae5,stroke:#047857,color:#052e16,stroke-width:2px;
@@ -549,8 +568,9 @@ flowchart LR
 
 The package shell exports its package name, relative path, Cabal target, local
 closure, and external closure. The aggregate `devShells.default` remains for
-project-wide work. HLS and indefinite-Backpack projections remain open
-architecture work.
+project-wide work. `repent projection` writes a copy of a Backpack
+project's package descriptions that HLS and `multi-repl` can load; see
+[Backpack](BACKPACK.md#hls-and-multi-repl).
 
 ## Cross builds and fleet layer
 
@@ -631,7 +651,9 @@ See [Architecture testing](ARCHITECTURE_TESTING.md) for row semantics and
 
 | Concern | Primary implementation | Status |
 |---|---|---|
-| Project API and lock lowering | `nix/lib.nix` | General ordinary-component path implemented |
+| Project API and lock lowering | `nix/lib.nix` | Implemented |
+| Local libraries and Backpack units | `nix/component-builder.nix` | Implemented |
+| Module mode | `nix/module-builder.nix` | Experimental |
 | Wasm invocation | `nix/shim.nix`, `planner-bin/src/WasmBuiltinMain.hs` | Implemented |
 | `.cabal` interpretation | `planner-bin/src/Penance/Component.hs` | Implemented, shared by `repent` and Wasm |
 | Project lowering | `planner-bin/src/Penance/ProjectLowerer.hs` | Implemented |
@@ -640,25 +662,23 @@ See [Architecture testing](ARCHITECTURE_TESTING.md) for row semantics and
 | Lock writer | `planner-bin/app/repent/Main.hs`, `planner-bin/src/Penance/Repent/Lock.hs` | Implemented |
 | `ghc -M` graph | `planner-bin/src/Penance/GhcMakefile.hs` | Implemented |
 | Module classification | `planner-bin/src/Penance/ModulePlan.hs` | Implemented conservative subset |
-| Dynamic derivation emission | `planner-bin/src/Penance/Dyndrv.hs` | Specialized fixture backend |
+| Dynamic derivation emission | `planner-bin/src/Penance/Dyndrv.hs` | Experimental, behind `mode = "module"` |
 | Interface canonicalizer | `planner-bin/src/IfaceCanonMain.hs` | Implemented GHC-Wasm backend |
 | Flake products and proofs | `flake.nix` | Implemented prototype surface |
-| Architecture benchmark | `planner-bin/src/ArchitectureBenchMain.hs` | Implemented |
-| Rebuild harness | `planner-bin/src/RebuildBenchMain.hs` | Implemented |
+| Architecture benchmark | `planner-bin/app/architecture-bench/Main.hs` | Implemented |
+| Rebuild harness | `planner-bin/app/rebuild-bench/Main.hs` | Implemented |
 
 ## Planned convergence
 
 The intended migration preserves one dependency tree while replacing amber
 nodes from the roots downward:
 
-1. Generalize the static builder to exact Cabal unit semantics and Backpack.
-2. Connect per-unit `granularity` to the existing dynamic-derivation backend.
-3. Give static and module backends the same `iface`/`out` result contract.
-4. Build the cross, cache, MSC, and warp layers over those stable unit outputs.
+1. Select module granularity per unit instead of per project.
+2. Give static and module backends the same `iface`/`out` result contract.
+3. Build the cross, cache, MSC, and warp layers over those stable unit outputs.
 
-The kill switches remain part of the architecture: module granularity can fall
-back to unit granularity, and content addressing
-can fall back to input addressing while consuming the same lock.
+Module granularity can always fall back to unit granularity with the same lock.
+Falling back from content to input addressing is not implemented.
 
 ## Further reading
 

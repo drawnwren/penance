@@ -20,6 +20,7 @@
   penanceLib,
   pkgs,
   plannerBin,
+  repentTool,
   simpleLibSrc,
   stackageResolver,
   stackageStateVarSnapshot,
@@ -468,6 +469,52 @@ let
   };
   backpackComponents = backpackProject.packages."backpack-multi-instance".components;
   penanceBackpackReal = backpackComponents."exe:list-user";
+  backpackChecks = import ../../backpack.nix {
+    inherit (pkgs) lib;
+    inherit pkgs penanceLib;
+    repent = repentTool;
+  };
+  # The same checks with a newer GHC and Cabal.
+  ghc914Checks =
+    let
+      arguments = {
+        inherit (pkgs) lib;
+        inherit pkgs penanceLib;
+        lockFile = "penance-9.14.lock";
+      };
+      backpack = import ../../backpack.nix (arguments // { repent = repentTool; });
+      generated = import ../../generated-modules.nix arguments;
+    in
+    {
+      component = pkgs.linkFarm "penance-ghc-9_14" {
+        inherit (backpack) layers mixins;
+        generated = generated.component;
+        setup = generated.setup.component;
+      };
+      module = pkgs.linkFarm "penance-ghc-9_14-dyndrv" {
+        backpack = backpack.modules;
+        dependencies = import ../../module-dependencies.nix arguments;
+        generated = generated.module;
+        setup = generated.setup.module;
+      };
+    };
+  penanceGhc914 = ghc914Checks.component;
+  penanceGhc914Dyndrv = ghc914Checks.module;
+  penanceBackpackProjection = backpackChecks.projection;
+  penanceBackpackMixins = backpackChecks.mixins;
+  penanceBackpackLayers = backpackChecks.layers;
+  penanceBackpackModules = backpackChecks.modules;
+  penanceCustomSetup =
+    (import ../../generated-modules.nix {
+      inherit penanceLib pkgs;
+      inherit (pkgs) lib;
+    }).setup.component;
+  penanceGeneratedModules =
+    (import ../../generated-modules.nix {
+      inherit penanceLib pkgs;
+      inherit (pkgs) lib;
+    }).component;
+  penanceBackpackRebuildMatrix = backpackChecks.rebuildMatrix;
   # One indefinite library, two implementations, two programs.
   penanceBackpackInstances = pkgs.runCommand "penance-backpack-instances" { } ''
     mkdir -p "$out"
@@ -563,6 +610,15 @@ in
     mkCrossExecutableManifest
     penanceProject
     penanceBackpackInstances
+    penanceBackpackLayers
+    penanceBackpackModules
+    penanceBackpackMixins
+    penanceBackpackProjection
+    penanceCustomSetup
+    penanceGhc914
+    penanceGhc914Dyndrv
+    penanceGeneratedModules
+    penanceBackpackRebuildMatrix
     mkVariantBundle
     penanceHackageStateVar
     penanceStackageStateVar

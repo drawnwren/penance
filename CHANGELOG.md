@@ -4,6 +4,14 @@ All notable project changes will be recorded here.
 
 ## Unreleased
 
+- Faster edits and builds in component mode: package databases are no longer
+  merged in derivations of their own, a program that is only `Main` compiles and
+  links in one, and the interface canonicalizer is compiled ahead of time.
+- Penance finds the local libraries that splices run, so most components that use
+  Template Haskell no longer recompile when the code of a library changes.
+  `x-splice-depends` still overrides it.
+- Libraries are compiled only once unless a splice runs them, and GHC gets more
+  memory. `lib` outputs no longer always contain a shared library.
 - Added lock-backed component builds with no-IFD evaluation.
 - Added GHC-Wasm project normalization and interface canonicalization.
 - Added experimental module-granular dynamic derivations.
@@ -41,6 +49,29 @@ All notable project changes will be recorded here.
   Wider scopes and `allow-older` are now errors.
 - **Breaking:** Penance needs GHC 9.12 or 9.14. Older releases lack
   `-fobject-determinism`, and each series needs its own interface canonicalizer. Change `compiler`, then run `repent`.
+- Backpack: `requires` renaming, renamed modules of indefinite libraries, several
+  instantiations in one component, and signatures implemented by Hackage or GHC
+  packages. Indefinite sublibraries now build too.
+- Backpack: indefinite libraries can use other indefinite libraries, merge their
+  signatures, and fill them with modules of instantiated libraries.
+- `repent projection` writes a version of a Backpack project that HLS and
+  `cabal repl --enable-multi-repl` can load.
+- The reproducibility benchmark builds content-addressed outputs a second time and
+  compares them. `nix build --rebuild` could not check them. Closure sizes in
+  benchmark results are no longer always 0.
+- Packages with `build-type: Configure` or `Custom` build in both modes. Their
+  locks need a new `repent`.
+- `Paths_` and `PackageInfo_` modules build in both modes.
+- Modules made by `alex`, `happy`, `hsc2hs` and `c2hs` build in both modes. Splices can
+  read `extra-source-files` and `data-files`, and module mode supports headers.
+- `mixins` of Hackage, GHC, and other local packages now take effect, including
+  `hiding`. They were silently ignored.
+- A component that depends on both a local package's library and one of its
+  sublibraries no longer sees just one of them.
+- Module mode accepts packages below the project root, Hackage and local
+  dependencies, sublibraries, and libraries with other compiler settings.
+  C sources, native libraries, `mixins`, Backpack, and the project's native and
+  runtime inputs work too.
 - Component builds compile modules in parallel, up to `NIX_BUILD_CORES`, with
   identical output at any core count.
 - **Breaking:** every Haskell output is content-addressed, so the Nix daemon and

@@ -1,0 +1,3 @@
+signature Getter where
+
+makeGettableStateVar :: IO a -> IO a

@@ -195,7 +195,8 @@ let
 
   # `-fobject-determinism` keeps parallel output identical at any core count.
   # Without it, symbol names depend on how the modules were scheduled.
-  parallelMakeFlags = ''-fobject-determinism -j"$NIX_BUILD_CORES"'';
+  # All of GHC's threads stop to collect garbage; more memory makes that rarer.
+  parallelMakeFlags = ''-fobject-determinism -j"$NIX_BUILD_CORES" +RTS -A32m -n4m -RTS'';
 
   compilerPackagesFor =
     compiler:
@@ -259,6 +260,441 @@ let
   componentForeignSourceDirs =
     component: (component.includeDirs or [ ]) ++ (component.extraLibDirs or [ ]);
 
+  # Whether `extra-source-files` or `data-files` pattern `pattern` names the file
+  # or directory `rel`, or something below that directory.
+  matchesFilePattern =
+    pattern: rel: type:
+    let
+      wildcard = lib.replaceStrings [ "\\*\\*/" "\\*" ] [ "(.*/)?" "[^/]*" ] (lib.escapeRegex pattern);
+      parts = lib.splitString "/" pattern;
+      firstWildcard = lib.lists.findFirstIndex (lib.hasInfix "*") (lib.length parts - 1) parts;
+      static = lib.concatStringsSep "/" (lib.take firstWildcard parts);
+    in
+    if type == "directory" then
+      lib.hasPrefix "${rel}/" "${static}/"
+      || (lib.hasInfix "**" pattern && (static == "" || lib.hasPrefix "${static}/" rel))
+    else
+      builtins.match wildcard rel != null;
+
+  haskellSuffixes = [
+    ".hs"
+    ".lhs"
+    ".hsig"
+    ".hs-boot"
+    ".lhs-boot"
+    ".x"
+    ".y"
+    ".ly"
+    ".hsc"
+    ".chs"
+  ];
+
+  # The files of some components that are not modules, for module mode.
+  componentOtherFiles =
+    srcPath: pkg: components:
+    componentSourceProjection srcPath pkg {
+      name = "files";
+      sourceDirs = lib.unique (lib.concatMap (component: component.sourceDirs or [ "." ]) components);
+      includeDirs = lib.unique (lib.concatMap (component: component.includeDirs or [ ]) components);
+      includes = lib.unique (lib.concatMap componentForeignSourceFiles components);
+      extraFiles = lib.unique (lib.concatMap (component: component.extraFiles or [ ]) components);
+      otherFilesOnly = true;
+    };
+
+  # What a package's setup script makes, or null for `build-type: Simple`:
+  # `source` holds new and changed files of the package, `modules/COMPONENT` the
+  # modules, and `flags/COMPONENT.*` the settings it chose. The script runs again
+  # after any change to the package, but builds that use it only see its results.
+  packageSetup =
+    {
+      hpkgs,
+      externalContext,
+      srcPath,
+      pkg,
+      packageBuilds,
+      dependencyOptions,
+    }:
+    let
+      packageRoot = if pkg.path == "." then srcPath else srcPath + "/${pkg.path}";
+      setup = pkg.setup or null;
+      inherit (dependencyOptions) buildInputs nativeBuildInputs;
+      # The script reads the package description, so give it every file.
+      source = builtins.path {
+        path = packageRoot;
+        name = "penance-${sanitizeName pkg.name}-setup-source";
+        filter =
+          path: _type:
+          !(builtins.elem (baseNameOf path) [
+            ".git"
+            "dist"
+            "dist-newstyle"
+            "result"
+          ]);
+      };
+      flagValuesOf =
+        component:
+        componentFlagValues {
+          inherit externalContext pkg packageBuilds;
+          componentBuilds = { };
+          localDbAttr = "dbFull";
+          inherit component;
+        };
+      scriptValues = flagValuesOf {
+        name = "setup";
+        externalDepends = setup.externalDepends or [ ];
+      };
+      # `configure` looks for the dependencies of all components.
+      componentValues = map (
+        component:
+        flagValuesOf (
+          component
+          // {
+            dependencies = builtins.filter (dependency: dependencyPackageName dependency != pkg.name) (
+              component.dependencies or [ ]
+            );
+          }
+        )
+      ) pkg.components;
+      packageDbs = lib.unique (
+        lib.concatMap (
+          values:
+          map (unitId: "${externalContext.slices.${unitId}}/lib/package.conf.d") values.closureHackageUnitIds
+          ++ map (db: "${db}/lib/package.conf.d") values.localDbs
+        ) componentValues
+      );
+      executables = lib.unique (
+        map (unitId: externalContext.packages.${unitId}) (
+          builtins.filter (unitId: externalContext.packages.${unitId} or null != null) (
+            lib.concatMap (component: component.externalExeDepends or [ ]) pkg.components
+          )
+        )
+      );
+      has = kind: builtins.any (component: component.kind == kind) pkg.components;
+      isScript = pkg.setupType == "Custom";
+      # Where Cabal keeps what it makes for a component.
+      buildDirsOf =
+        component:
+        let
+          name = lib.last (lib.splitString ":" component.name);
+        in
+        if component.name == "lib" then
+          [ "dist/build" ]
+        else
+          [
+            "dist/build/${name}"
+            "dist/build/${name}/${name}-tmp"
+          ];
+    in
+    if setup == null then
+      null
+    else if
+      !builtins.elem pkg.setupType [
+        "Configure"
+        "Custom"
+      ]
+    then
+      throw "penanceProject: `${pkg.name}` has `build-type: ${pkg.setupType}`, which Penance does not support"
+    else
+      pkgs.runCommandCC "penance-${sanitizeName pkg.name}-setup"
+        (
+          {
+            nativeBuildInputs = [ hpkgs.ghc ] ++ executables ++ nativeBuildInputs;
+            inherit buildInputs;
+          }
+          // contentAddressedAttrs
+        )
+        ''
+          cp -R ${source} source
+          chmod -R u+w source
+          cd source
+          export HOME="$TMPDIR"
+
+          package_flags=()
+          ${scriptValues.packageFlagsShell}
+          script_flags=(${lib.escapeShellArgs scriptValues.flags} "''${package_flags[@]}")
+          ${lib.optionalString (!isScript) ''
+            script_flags=(-package Cabal)
+            printf '%s\n' 'import Distribution.Simple'               'main = defaultMainWithHooks autoconfUserHooks' > ../Setup.hs
+          ''}
+          mkdir ../script ../info
+          script=${if isScript then "Setup.hs" else "../Setup.hs"}
+          test -e "$script" || script=Setup.lhs
+          ghc "''${script_flags[@]}" -outputdir ../script "$script" -o ../setup
+          ghc "''${script_flags[@]}" ${lib.optionalString isScript "-package Cabal -package filepath"} -outputdir ../info ${./tools/SetupInfo.hs} -o ../setup-info
+
+          ../setup configure --builddir=dist --prefix=/homeless-shelter \
+            --with-compiler="$(command -v ghc)" --with-hc-pkg="$(command -v ghc-pkg)" \
+            ${lib.escapeShellArgs (
+              map (db: "--package-db=${db}") packageDbs
+              ++ lib.optional (setup.flags or [ ] != [ ]) "--flags=${lib.concatStringsSep " " setup.flags}"
+              ++ lib.optional (has "test-suite") "--enable-tests"
+              ++ lib.optional (has "benchmark") "--enable-benchmarks"
+              ++ map (input: "--extra-include-dirs=${lib.getDev input}/include") buildInputs
+              ++ map (input: "--extra-lib-dirs=${lib.getLib input}/lib") buildInputs
+            )}
+
+          mkdir -p "$out/source" "$out/flags" "$out/modules"
+          # `configure` scripts write in the build directory, or in the package
+          # with older versions of Cabal.
+          copy_new() {
+            (cd "$1" && find . -type f "''${@:2}" \
+              ! -name config.log ! -name config.status ! -name config.cache ! -path '*/autom4te.cache/*' -print) \
+              | while IFS= read -r file; do
+                if ! cmp -s "$1/$file" "${source}/$file"; then
+                  install -D "$1/$file" "$out/source/$file"
+                fi
+              done
+          }
+          build_info=()
+          for file in dist/build/*.buildinfo ./*.buildinfo; do
+            test ! -e "$file" || test "''${#build_info[@]}" -gt 0 || build_info=("$file")
+          done
+          test ! -d dist/build || copy_new dist/build ! -path '*/autogen/*' ! -path '*/global-autogen/*' ! -name '*.buildinfo'
+          copy_new . ! -path './dist/*' ! -name '*.buildinfo'
+          ../setup-info dist "$out/flags" "''${build_info[@]}"
+
+          # Modules nobody wrote. Preprocessors only run during `build`.
+          built=""
+          find_module() {
+            local module="$1" directory
+            for directory in "''${@:2}"; do
+              if [ -f "$directory/$module" ]; then
+                printf '%s' "$directory/$module"
+                return
+              fi
+            done
+          }
+          ${lib.concatMapStrings (
+            component:
+            let
+              name = sanitizeName component.name;
+              dirs =
+                lib.concatMap (dir: [
+                  "${dir}/autogen"
+                  dir
+                ]) (buildDirsOf component)
+                ++ [
+                  "dist/build/global-autogen"
+                ]
+                ++ component.sourceDirs or [ "." ];
+              autogenDirs = map (dir: "${dir}/autogen") (buildDirsOf component) ++ [
+                "dist/build/global-autogen"
+              ];
+            in
+            ''
+              mkdir -p "$out/modules/${name}"
+              for module in ${lib.escapeShellArgs (map modulePath (setup.missing.${component.name} or [ ]))}; do
+                found="$(find_module "$module" ${lib.escapeShellArgs dirs})"
+                if [ -z "$found" ] && [ -z "$built" ]; then
+                  ../setup build --builddir=dist
+                  built=1
+                  found="$(find_module "$module" ${lib.escapeShellArgs dirs})"
+                fi
+                if [ -z "$found" ]; then
+                  echo "penanceProject: the setup script of ${pkg.name} did not make $module for ${component.name}" >&2
+                  exit 1
+                fi
+                install -D -m 644 "$found" "$out/modules/${name}/$module"
+              done
+              # Anything else there, such as headers.
+              for directory in ${lib.escapeShellArgs autogenDirs}; do
+                test -d "$directory" || continue
+                (cd "$directory" && find . -type f ! -name cabal_macros.h ! -name 'Paths_*.hs' ! -name 'PackageInfo_*.hs') \
+                  | while IFS= read -r file; do
+                    install -D -m 644 "$directory/$file" "$out/modules/${name}/$file"
+                  done
+              done
+              # The lock already lists those of the .cabal file.
+              { grep -vxFf ${
+                pkgs.writeText "listed" (lib.concatLines (component.cSources or [ ]))
+              } "$out/flags/${name}.c-sources" || true; } > ../extra
+              mv ../extra "$out/flags/${name}.c-sources"
+              # Builds only see files that the lock lists, and these.
+              while IFS= read -r file; do
+                test -f "$file" || file="dist/build/$file"
+                install -D -m 644 "$file" "$out/source/''${file#dist/build/}"
+              done < "$out/flags/${name}.c-sources"
+              for directory in "$out/modules/${name}" ${
+                lib.concatMapStringsSep " " (dir: ''"$out/source/"${lib.escapeShellArg dir}'') (
+                  component.includeDirs or [ ]
+                )
+              }; do
+                printf '"-I%s"\n' "$directory" >> "$out/flags/${name}.ghc"
+                printf '"-optc-I%s"\n' "$directory" >> "$out/flags/${name}.cc"
+              done
+            ''
+          ) pkg.components}
+        '';
+
+  # Directories to search for the modules that a preprocessor or Cabal makes. Each
+  # comes from its own derivation, but c2hs modules can depend on each other.
+  generatedSourceDirs =
+    {
+      hpkgs,
+      externalContext,
+      srcPath,
+      pkg,
+      component,
+      buildInputs,
+      # The package's `packageSetup`.
+      setup ? null,
+    }:
+    let
+      copyHeaders = ''
+        cp -R ${headers}/. . && chmod -R u+w .
+        ${lib.optionalString (setup != null) "cp -R ${setup}/source/. . && chmod -R u+w ."}
+      '';
+      packageRoot = if pkg.path == "." then srcPath else srcPath + "/${pkg.path}";
+      label = "${pkg.name}:${component.name}";
+      lockedTool =
+        name:
+        let
+          units = builtins.filter (unitId: externalContext.unitsById.${unitId}.name == name) (
+            component.externalExeDepends or [ ]
+          );
+        in
+        if units == [ ] then
+          throw "penanceProject: `${label}` has a module made by `${name}`; add `build-tool-depends: ${name}:${name}` and run `repent`"
+        else
+          "${externalContext.packages.${builtins.head units}}/bin/${name}";
+      headers = componentOtherFiles srcPath pkg [ (component // { sourceDirs = [ ]; }) ];
+      generated = component.generated or [ ];
+      isC2hs = item: lib.hasSuffix ".chs" (item.source or "");
+      c2hsModules = builtins.filter isC2hs generated;
+      # The modules Cabal writes: `Paths_` and `PackageInfo_`.
+      writeModule =
+        {
+          module,
+          text,
+          dataDir ? null,
+          dataFiles ? [ ],
+        }:
+        let
+          dataRoot = if dataDir == "" then packageRoot else packageRoot + "/${dataDir}";
+          data =
+            if dataFiles == [ ] then
+              pkgs.emptyDirectory
+            else
+              builtins.path {
+                path = dataRoot;
+                name = "penance-${sanitizeName pkg.name}-data";
+                filter =
+                  path: type:
+                  let
+                    rel = lib.removePrefix "${toString dataRoot}/" (toString path);
+                  in
+                  builtins.any (pattern: matchesFilePattern pattern rel type) dataFiles;
+              };
+        in
+        pkgs.writeTextDir (modulePath module) (
+          if dataDir == null then text else lib.replaceStrings [ "@PENANCE_DATA_DIR@" ] [ "${data}" ] text
+        );
+      c2hsSources =
+        pkgs.runCommand "penance-${sanitizeName pkg.name}-${sanitizeName component.name}-c2hs-source"
+          (
+            {
+              nativeBuildInputs = [
+                hpkgs.ghc
+                pkgs.gnused
+              ];
+              inherit buildInputs;
+            }
+            // contentAddressedAttrs
+          )
+          ''
+            ${copyHeaders}
+            ${lib.concatMapStrings (item: ''
+              install -D -m 644 ${
+                builtins.path {
+                  path = packageRoot + "/${item.source}";
+                  name = baseNameOf item.source;
+                }
+              } ${lib.escapeShellArg item.source}
+              mkdir -p "$out/$(dirname ${lib.escapeShellArg (modulePath item.module)})"
+            '') c2hsModules}
+            cc="$(ghc --info | sed -n 's/.*"C compiler command","\([^"]*\)".*/\1/p')"
+            convert() {
+              ${lockedTool "c2hs"} --cpp="$cc" --cppopts=-E ${
+                lib.escapeShellArgs (
+                  map (option: "--cppopts=${option}") (
+                    map (dir: "-I${dir}") (component.includeDirs or [ ])
+                    ++ map (input: "-I${lib.getDev input}/include") buildInputs
+                    ++ component.ccOptions or [ ]
+                  )
+                )
+              } --include="$out" --output-dir="$out" --output="$2" "$1"
+            }
+            # A module needs the .chi files of those it imports, so repeat until
+            # all are done or none of the rest works.
+            pending=(${
+              lib.escapeShellArgs (map (item: "${item.source}:${modulePath item.module}") c2hsModules)
+            })
+            while [ "''${#pending[@]}" -gt 0 ]; do
+              failed=()
+              for item in "''${pending[@]}"; do
+                convert "''${item%%:*}" "''${item#*:}" > "$TMPDIR/log" 2>&1 || {
+                  failed+=("$item")
+                  cp "$TMPDIR/log" "$TMPDIR/failure"
+                }
+              done
+              if [ "''${#failed[@]}" = "''${#pending[@]}" ]; then
+                cat "$TMPDIR/failure" >&2
+                exit 1
+              fi
+              pending=("''${failed[@]}")
+            done
+            # Its header is only for C code; GHC finds the functions by linking.
+            find "$out" -name '*.chs.h' -delete
+          '';
+      generate = item: if item ? text then writeModule item else preprocess item;
+      preprocess =
+        { module, source }:
+        let
+          output = lib.escapeShellArg (modulePath module);
+          input = lib.escapeShellArg source;
+          command =
+            if lib.hasSuffix ".x" source then
+              ''${lockedTool "alex"} -g -o "$out"/${output} ${input}''
+            else if lib.hasSuffix ".y" source || lib.hasSuffix ".ly" source then
+              ''${lockedTool "happy"} -agc -o "$out"/${output} ${input}''
+            else if lib.hasSuffix ".hsc" source then
+              ''
+                ${copyHeaders}
+                cc="$(ghc --info | sed -n 's/.*"C compiler command","\([^"]*\)".*/\1/p')"
+                hsc2hs --cc="$cc" --ld="$cc" ${
+                  lib.escapeShellArgs (
+                    map (dir: "-I${dir}") (component.includeDirs or [ ])
+                    ++ map (input: "-I${lib.getDev input}/include") buildInputs
+                    ++ map (option: "--cflag=${option}") (component.ccOptions or [ ])
+                    ++ builtins.filter (lib.hasPrefix "-D") (component.cppOptions or [ ])
+                  )
+                } -o "$out"/${output} ${input}''
+            else
+              throw "penanceProject: `${label}` has the module `${module}` made from `${source}`, which Penance cannot preprocess";
+        in
+        pkgs.runCommand "penance-${sanitizeName pkg.name}-${module}-source"
+          (
+            {
+              nativeBuildInputs = [ hpkgs.ghc ];
+              inherit buildInputs;
+            }
+            // contentAddressedAttrs
+          )
+          ''
+            mkdir -p "$out/$(dirname ${output})"
+            install -D -m 644 ${
+              builtins.path {
+                path = packageRoot + "/${source}";
+                name = baseNameOf source;
+              }
+            } ${input}
+            ${command}
+          '';
+    in
+    map generate (builtins.filter (item: !isC2hs item) generated)
+    ++ lib.optional (c2hsModules != [ ]) c2hsSources
+    ++ lib.optional (setup != null) "${setup}/modules/${sanitizeName component.name}";
+
   componentSourceProjection =
     srcPath: pkg: component:
     let
@@ -281,8 +717,20 @@ let
           rel = if pathString == rootString then "" else lib.removePrefix "${rootString}/" pathString;
         in
         rel == ""
-        || builtins.any (belongsToSourceDir rel) (sourceDirs ++ foreignDirs)
-        || builtins.any (belongsToSourceFile rel) foreignFiles;
+        || (
+          builtins.any (pattern: matchesFilePattern pattern rel type) (component.extraFiles or [ ])
+          || (
+            !(
+              component.otherFilesOnly or false
+              && type != "directory"
+              && builtins.any (suffix: lib.hasSuffix suffix rel) haskellSuffixes
+            )
+            && (
+              builtins.any (belongsToSourceDir rel) (sourceDirs ++ foreignDirs)
+              || builtins.any (belongsToSourceFile rel) foreignFiles
+            )
+          )
+        );
     };
 
   componentHaskellForeignFlags =
@@ -787,65 +1235,42 @@ let
     component:
     map (option: "-optP${option}") (component.cppOptions or [ ]) ++ (component.ghcOptions or [ ]);
 
-  composePackageDb =
-    hpkgs: name: confDirs:
-    pkgs.runCommand name
-      (
-        {
-          nativeBuildInputs = [
-            hpkgs.ghc
-            pkgs.findutils
-          ];
-        }
-        // contentAddressedAttrs
-      )
-      ''
-              mkdir -p "$out/lib"
-              ghc-pkg init "$out/lib/package.conf.d"
-              ghc-pkg --global list --simple-output --show-unit-ids \
-                | tr ' ' '\n' > "$TMPDIR/global-units"
+  # Local libraries with all the local libraries they use.
+  libraryClosure =
+    builds:
+    let
+      item = build: {
+        key = build.unitId;
+        inherit build;
+      };
+    in
+    map (entry: entry.build) (
+      builtins.genericClosure {
+        startSet = map item builds;
+        operator = entry: map item entry.build.directLibraries;
+      }
+    );
 
-              while IFS= read -r conf_dir; do
-                test -n "$conf_dir" || continue
-                test -d "$conf_dir" || continue
-                source_lib="$(dirname "$conf_dir")"
-                for entry in "$source_lib"/*; do
-                  name="$(basename "$entry")"
-                  test "$name" != package.conf.d || continue
-                  if [ ! -e "$out/lib/$name" ] && [ ! -L "$out/lib/$name" ]; then
-                    ln -s "$entry" "$out/lib/$name"
-                  fi
-                done
-                find -L "$conf_dir" -name '*.conf' -type f | sort | while IFS= read -r conf; do
-                  unit_id="$(basename "$conf" .conf)"
-                  target="$out/lib/package.conf.d/$unit_id.conf"
-                  if [ -e "$target" ] || grep -Fxq -- "$unit_id" "$TMPDIR/global-units"; then
-                    continue
-                  fi
-                  # Sources are registered databases, so one recache at the end
-                  # replaces a ghc-pkg process and cache rewrite per unit.
-                  cp "$conf" "$target"
-                done
-              done <<'CONF_DIRS'
-        ${heredocLines confDirs}
-        CONF_DIRS
-
-              ghc-pkg --package-db "$out/lib/package.conf.d" recache
-              ghc-pkg --global --package-db "$out/lib/package.conf.d" check
-      '';
+  # The part of a `-package-id` argument that selects and renames modules.
+  moduleRenaming =
+    modules:
+    " (${
+       lib.concatMapStringsSep ", " (
+         rename: if rename.module == rename.as then rename.as else "${rename.module} as ${rename.as}"
+       ) modules
+     })";
 
   # Local units a component needs besides the main libraries of its packages:
   # sublibraries, and Backpack instantiations of indefinite libraries.
+  # Only instantiations without open holes are units of their own.
   componentUnitBuilds =
     { component, packageBuilds }:
     let
       renames = builtins.listToAttrs (
         map (mixin: {
           name = mixin.unitId;
-          value = " (${
-             lib.concatMapStringsSep ", " (rename: "${rename.module} as ${rename.as}") mixin.modules
-           })";
-        }) (component.mixins or [ ])
+          value = moduleRenaming mixin.modules;
+        }) (builtins.filter (mixin: mixin ? modules) (component.mixins or [ ]))
       );
       sublibraryBuild =
         name:
@@ -859,22 +1284,77 @@ let
         else
           packageBuilds.${package}.components."lib:${sublibrary}"
             or (throw "penanceProject: unsupported local dependency `${name}`");
-      sublibraries = builtins.filter (build: build != null) (
+      sublibraries = builtins.filter (build: build != null && !build.indefinite) (
         map sublibraryBuild (componentDependencyNames component)
       );
-      instantiations = map (
-        instantiation:
-        packageBuilds.${instantiation.package}.components.${instantiation.component}.instantiate
-          instantiation
-      ) (component.instantiations or [ ]);
     in
     map (build: {
       inherit build;
       flag = "${build.unitId}${renames.${build.unitId} or ""}";
-    }) (sublibraries ++ instantiations);
+    }) sublibraries
+    ++ map (instantiation: {
+      build =
+        packageBuilds.${instantiation.package}.components.${instantiation.component}.instantiate
+          instantiation;
+      flag =
+        instantiation.unitId
+        + lib.optionalString (instantiation ? modules) (moduleRenaming instantiation.modules);
+    }) (builtins.filter (instantiation: instantiation ? unitId) (component.instantiations or [ ]));
+
+  # Includes of an indefinite library that still have holes.
+  openIncludes =
+    component:
+    builtins.filter (instantiation: !(instantiation ? unitId)) (component.instantiations or [ ]);
+
+  # Signatures that users of a component fill, its own and inherited ones.
+  componentHoles = component: component.holes or component.signatures or [ ];
+
+  # Text, for use inside double quotes in a shell, that names what fills a hole.
+  # Installed ids of external libraries are only known to the build.
+  holeProviderShell =
+    { externalContext, packageBuilds }@context:
+    provider:
+    if provider ? hole then
+      "<${provider.hole}>"
+    else if provider ? instantiation then
+      "${instantiationShell context provider.instantiation}:${provider.module}"
+    else if provider ? package then
+      "${provider.unitId}:${provider.module}"
+    else
+      "$(${installedUnitId externalContext provider.unitId}):${provider.module}";
+
+  instantiationShell =
+    context: instantiation:
+    instantiation.unitId or "${
+      context.packageBuilds.${instantiation.package}.components.${instantiation.component}.unitId
+    }[${
+      lib.concatStringsSep "," (
+        lib.mapAttrsToList (
+          hole: provider: "${hole}=${holeProviderShell context provider}"
+        ) instantiation.holes
+      )
+    }]";
 
   # Indefinite libraries are only usable through an instantiation.
   hasDefiniteLibrary = components: !(components.lib.indefinite or false);
+
+  # Command that prints the id under which an external library is registered.
+  installedUnitId =
+    externalContext: unitId:
+    let
+      unit = externalContext.unitsById.${unitId};
+    in
+    if unit.source == "ghc-boot" then
+      "ghc-pkg --global field ${lib.escapeShellArg unit.name} id --simple-output"
+    else
+      "cat ${externalContext.slices.${unitId}}/installed-id";
+
+  externalDbFlag =
+    externalContext: unitId:
+    if externalContext.unitsById.${unitId}.source == "ghc-boot" then
+      "--global"
+    else
+      "--package-db ${externalContext.slices.${unitId}}/lib/package.conf.d";
 
   componentFlagValues =
     {
@@ -903,8 +1383,12 @@ let
         in
         unit.source == "hackage" && isExternalLibraryUnit unit
       ) directExternalIds;
-      directBootPackageNames = map (unitId: externalContext.unitsById.${unitId}.name) directBootUnitIds;
-      closureIds = externalClosureIdsFor externalContext.unitsById directExternalIds;
+      closureIds = externalClosureIdsFor externalContext.unitsById (
+        directExternalIds
+        ++ lib.concatMap (build: build.externalDepends) (
+          libraryClosure (map (library: library.build) localLibraries)
+        )
+      );
       closureHackageUnitIds = builtins.filter (
         unitId:
         let
@@ -927,22 +1411,23 @@ let
         && builtins.elem pkg.name dependencyNames
         && hasDefiniteLibrary componentBuilds;
       unitBuilds = componentUnitBuilds { inherit component packageBuilds; };
+      mixinsOf = unitId: builtins.filter (mixin: mixin.unitId == unitId) (component.mixins or [ ]);
+      # A main library, under the names `mixins` gives its modules. Its
+      # sublibraries share its name, so only the unit id is unambiguous.
+      exposeLibrary = build: [
+        "-package-id"
+        (build.unitId + lib.concatMapStrings (mixin: moduleRenaming mixin.modules) (mixinsOf build.unitId))
+      ];
       localLibraries =
         map (name: {
           build = packageBuilds.${name}.components.lib;
           db = dbAttrFor name;
-          expose = [
-            "-package"
-            name
-          ];
+          expose = exposeLibrary packageBuilds.${name}.components.lib;
         }) localNames
         ++ lib.optional usesOwnLibrary {
           build = componentBuilds.lib;
           db = dbAttrFor pkg.name;
-          expose = [
-            "-package"
-            pkg.name
-          ];
+          expose = exposeLibrary componentBuilds.lib;
         }
         ++ map (unit: {
           inherit (unit) build;
@@ -952,21 +1437,75 @@ let
             unit.flag
           ];
         }) unitBuilds;
-      withCode = builtins.filter (library: library.db == "dbFull") localLibraries;
-      # GHC prefers later databases. Those with code come last, because the
-      # others also list some of the same units, without it.
-      orderedLibraries = builtins.filter (library: library.db != "dbFull") localLibraries ++ withCode;
-      localFlags = lib.concatMap (
-        library:
-        [
+      closureWith =
+        db:
+        libraryClosure (
+          map (library: library.build) (builtins.filter (library: library.db == db) localLibraries)
+        );
+      withCode = closureWith "dbFull";
+      codeUnitIds = lib.genAttrs (map (build: build.unitId) withCode) (_: true);
+      withoutCode = builtins.filter (build: !(codeUnitIds ? ${build.unitId})) (closureWith "dbIface");
+      localFlags =
+        lib.concatMap (db: [
           "-package-db"
-          "${library.build.${library.db}}/lib/package.conf.d"
-        ]
-        ++ library.expose
-        ++ lib.optional (library.db == "dbFull") "-L${library.build.dbFull}/lib"
-      ) orderedLibraries;
-      localDbs = map (library: library.build.${library.db}) orderedLibraries;
-      localDynamicLibraryDirs = map (library: "${library.build.dbFull}/lib") withCode;
+          "${db}/lib/package.conf.d"
+        ]) localDbs
+        ++ lib.concatMap (library: library.expose) localLibraries
+        ++ map (directory: "-L${directory}") localDynamicLibraryDirs;
+      includes = openIncludes component;
+      indefiniteFlags =
+        lib.concatMap
+          (confDir: [
+            "-package-db"
+            confDir
+          ])
+          (
+            lib.unique (
+              lib.concatMap (
+                include: packageBuilds.${include.package}.components.${include.component}.indefiniteConfDirs
+              ) includes
+            )
+          );
+      localDbs = map (build: build.dbIface) withoutCode ++ map (build: build.dbFull) withCode;
+      localDynamicLibraryDirs = map (build: "${build.dbFull}/lib") withCode;
+      # Appends the flags that expose external libraries to `package_flags`. GHC
+      # packages are looked up, since their unit ids depend on the compiler.
+      packageFlagsShell =
+        lib.concatMapStrings (
+          unitId:
+          let
+            includes = mixinsOf unitId;
+            expose =
+              include:
+              if include ? modules then
+                ''
+                  package_flags+=("-package-id" "$package_id"${lib.escapeShellArg (moduleRenaming include.modules)})
+                ''
+              else if include.hiding == [ ] then
+                ''
+                  package_flags+=("-package-id" "$package_id")
+                ''
+              else
+                ''
+                  visible_modules="$(ghc-pkg ${externalDbFlag externalContext unitId} field --ipid "$package_id" exposed-modules --simple-output \
+                    | sed 's/ from [^,]*//g' \
+                    | tr ', ' '\n\n' | sed '/^$/d' | grep -Fxv ${
+                      lib.concatMapStringsSep " " (module: "-e ${lib.escapeShellArg module}") include.hiding
+                    } | paste -sd, || true)"
+                  package_flags+=("-package-id" "$package_id ($visible_modules)")
+                '';
+          in
+          ''
+            package_id="$(${installedUnitId externalContext unitId})"
+            test "$(printf '%s\n' "$package_id" | wc -w | tr -d ' ')" = 1
+          ''
+          + lib.concatMapStrings expose (if includes == [ ] then [ { hiding = [ ]; } ] else includes)
+        ) (directBootUnitIds ++ directHackageUnitIds)
+        + lib.concatMapStrings (include: ''
+          package_flags+=("-package-id" "${
+            instantiationShell { inherit externalContext packageBuilds; } include
+          }"${lib.optionalString (include ? modules) (lib.escapeShellArg (moduleRenaming include.modules))})
+        '') includes;
     in
     {
       flags = [
@@ -974,16 +1513,86 @@ let
         "-no-user-package-db"
       ]
       ++ hackageDbFlags
-      ++ localFlags;
+      ++ localFlags
+      ++ indefiniteFlags;
       inherit
         closureHackageUnitIds
-        directBootPackageNames
         directBootUnitIds
         directHackageUnitIds
         localDbs
         localDynamicLibraryDirs
+        packageFlagsShell
         ;
     };
+
+  # The packages whose libraries need a dynamic version, as an attribute set. It
+  # takes a second copy of every object, and only splices use it, in one of two
+  # ways: they load the library, or GHC compiles for them with `-dynamic-too`,
+  # which reads the dynamic interfaces of all that a module imports.
+  dynamicPackages =
+    lock:
+    let
+      packages = builtins.listToAttrs (map (pkg: lib.nameValuePair pkg.name pkg) lock.packages);
+      components = lib.concatMap (pkg: pkg.components or [ ]) lock.packages;
+      localPackages =
+        dependencies:
+        builtins.filter (name: packages ? ${name}) (
+          map (dependency: builtins.head (lib.splitString ":" dependency)) dependencies
+        );
+      usedBy =
+        pkg: component:
+        let
+          names = componentDependencyNames component;
+        in
+        # Cabal compiles the package for its setup script, with `-dynamic-too`.
+        if pkg ? setup then
+          localPackages names
+        else if !(componentNeedsFullDb component) then
+          [ ]
+        else if component.spliceDepends or null == null then
+          localPackages names
+        else
+          # Splices can always run sublibraries.
+          localPackages (component.spliceDepends ++ builtins.filter (lib.hasInfix ":") names);
+      item = key: { inherit key; };
+      usesBackpack = builtins.any (
+        component: component.instantiations or [ ] != [ ] || componentHoles component != [ ]
+      ) components;
+    in
+    # What fills a signature is not among the dependencies.
+    if usesBackpack then
+      packages
+    else
+      builtins.listToAttrs (
+        map ({ key }: lib.nameValuePair key true) (
+          builtins.genericClosure {
+            startSet = map item (
+              lib.concatMap (pkg: lib.concatMap (usedBy pkg) (pkg.components or [ ])) lock.packages
+            );
+            operator =
+              { key }:
+              map item (
+                lib.concatMap (component: localPackages (componentDependencyNames component)) (
+                  builtins.filter (component: component.kind == "library") (packages.${key}.components or [ ])
+                )
+              );
+          }
+        )
+      );
+
+  # Runs `command`, and explains a splice that could not load a library.
+  explainSplices =
+    component: command:
+    if !(componentNeedsFullDb component) || component.spliceDepends or null == null then
+      command
+    else
+      ''
+        ${command} 2>&1 | tee ../compile.log || {
+          if grep -qE "undefined symbol|unknown symbol|find the following symbol|could not be loaded|load(ing)? .*\.(so|dylib|a)|dynamic library" ../compile.log; then
+            echo ${lib.escapeShellArg "penanceProject: if a splice in ${component.name} runs code of a local package other than [${lib.concatStringsSep " " component.spliceDepends}], name every such package in `x-splice-depends`"} >&2
+          fi
+          exit 1
+        }'';
 
   # Shell that seeds `../build` from an earlier build of the same component, and
   # the derivation attributes it needs. Both are empty when that is not possible.
@@ -1007,7 +1616,7 @@ let
         earlier != null
         && earlier.unitId == component.unitId
         && earlier.ghc == hpkgs.ghc
-        && (component.signatures or [ ]) == [ ]
+        && componentHoles component == [ ]
         && !(builtins.any unrecorded ghcOptions);
       inputs = [
         hpkgs.ghc
@@ -1046,13 +1655,19 @@ let
       componentFlagValues
       componentUnitBuilds
       hasDefiniteLibrary
+      componentHoles
+      generatedSourceDirs
+      holeProviderShell
+      installedUnitId
+      openIncludes
       stdDevGhcOptions
       parallelMakeFlags
       seedObjectsFor
+      explainSplices
       componentSourceProjection
       shellArrayLines
       heredocLines
-      composePackageDb
+      libraryClosure
       contentAddressedAttrs
       componentExtensionFlags
       componentCabalGhcOptions
@@ -1063,6 +1678,7 @@ let
       componentResolvedIncludeDirs
       componentResolvedExtraLibDirs
       componentResolvedFrameworkDirs
+      packageSetup
       sanitizeName
       ;
   };
@@ -1076,8 +1692,37 @@ let
       stdDevGhcOptions
       sanitizeName
       shellArrayLines
+      componentFlagValues
+      componentExtensionFlags
+      componentCabalGhcOptions
+      componentDependencyNames
+      componentHaskellForeignFlags
+      componentHoles
+      componentOtherFiles
+      componentSourceProjection
+      componentCCompileFlags
+      componentLinkFlags
+      contentAddressedAttrs
+      packageSetup
+      generatedSourceDirs
+      runtimeWrapperArgsFor
       ;
   };
+
+  # Arguments for `wrapProgram`.
+  runtimeWrapperArgsFor =
+    { runtimeInputs, runtimeEnvironment, ... }:
+    lib.optionals (runtimeInputs != [ ]) [
+      "--prefix"
+      "PATH"
+      ":"
+      (lib.makeBinPath runtimeInputs)
+    ]
+    ++ lib.concatMap (name: [
+      "--set-default"
+      name
+      (toString runtimeEnvironment.${name})
+    ]) (builtins.attrNames runtimeEnvironment);
 
   buildLocalProgram =
     {
@@ -1093,16 +1738,40 @@ let
       externalContext,
       dependencyOptions,
       previous ? null,
+      keepObjects ? false,
       ...
     }:
     let
       inherit (dependencyOptions)
         buildInputs
         nativeBuildInputs
-        runtimeEnvironment
-        runtimeInputs
         ;
-      sourceDirs = component.sourceDirs or [ "." ];
+      setup = packageSetup {
+        inherit
+          hpkgs
+          externalContext
+          srcPath
+          pkg
+          packageBuilds
+          dependencyOptions
+          ;
+      };
+      setupFlags =
+        extension:
+        lib.optional (setup != null) "@${setup}/flags/${sanitizeName component.name}.${extension}";
+      sourceDirs =
+        component.sourceDirs or [ "." ]
+        ++ generatedSourceDirs {
+          inherit
+            hpkgs
+            externalContext
+            srcPath
+            pkg
+            component
+            buildInputs
+            setup
+            ;
+        };
       mainPath = modulePath component.main;
       binName = componentBinName component;
       projectedSource = componentSourceProjection srcPath pkg component;
@@ -1125,8 +1794,16 @@ let
         ++ map (input: "-I${lib.getDev input}/include") buildInputs
         ++ stdDevGhcOptions
         ++ componentCabalGhcOptions component
+        ++ setupFlags "ghc"
         ++ ghcOptions
-        ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "-dynamic-too" ];
+        ++ (
+          if pkgs.stdenv.hostPlatform.isDarwin then
+            [ "-dynamic-too" ]
+          else
+            lib.optional (
+              componentNeedsFullDb component && previous == null && !keepObjects
+            ) "-fprefer-byte-code"
+        );
       linkFlagValues = componentFlagValues {
         inherit
           externalContext
@@ -1140,6 +1817,7 @@ let
       linkFlags =
         linkFlagValues.flags
         ++ componentLinkFlags projectedSource component
+        ++ setupFlags "ld"
         ++ lib.concatMap (input: [
           "-L${lib.getLib input}/lib"
           "-optl-Wl,-rpath,${lib.getLib input}/lib"
@@ -1150,34 +1828,12 @@ let
         ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "-dynamic" ];
       cSources = component.cSources or [ ];
       cCompileFlags =
-        componentCCompileFlags component ++ map (input: "-optc-I${lib.getDev input}/include") buildInputs;
+        componentCCompileFlags component
+        ++ map (input: "-optc-I${lib.getDev input}/include") buildInputs
+        ++ setupFlags "cc";
       objectSuffix = if pkgs.stdenv.hostPlatform.isDarwin then "*.dyn_o" else "*.o";
-      directPackageIdShell =
-        values:
-        lib.concatMapStringsSep "\n" (packageName: ''
-          package_id="$(ghc-pkg --global field ${lib.escapeShellArg packageName} id --simple-output)"
-          test "$(printf '%s\n' "$package_id" | wc -w | tr -d ' ')" = 1
-          package_flags+=("-package-id" "$package_id")
-        '') values.directBootPackageNames
-        + "\n"
-        + lib.concatMapStringsSep "\n" (unitId: ''
-          package_id="$(cat ${externalContext.slices.${unitId}}/installed-id)"
-          test -n "$package_id"
-          package_flags+=("-package-id" "$package_id")
-        '') values.directHackageUnitIds;
       packageName = "penance-${sanitizeName pkg.name}-${sanitizeName component.name}";
-      runtimeWrapperArgs =
-        lib.optionals (runtimeInputs != [ ]) [
-          "--prefix"
-          "PATH"
-          ":"
-          (lib.makeBinPath runtimeInputs)
-        ]
-        ++ lib.concatMap (name: [
-          "--set-default"
-          name
-          (toString runtimeEnvironment.${name})
-        ]) (builtins.attrNames runtimeEnvironment);
+      runtimeWrapperArgs = runtimeWrapperArgsFor dependencyOptions;
       runtimeWrapperArgsShell = lib.concatMapStringsSep " " lib.escapeShellArg runtimeWrapperArgs;
       runField =
         if component.kind == "test-suite" then
@@ -1186,7 +1842,10 @@ let
           "benchmark"
         else
           "output";
-      # A lone Main is as quick to compile as to check.
+      # A lone Main is as quick to compile as to check. It also compiles in the
+      # link derivation: that spares the binary cache lookups of another build, but
+      # Main is compiled again when only the code of a library changed.
+      onlyMain = lib.all (module: module == component.main) (component.modules or [ ]);
       seed = seedObjectsFor {
         inherit
           hpkgs
@@ -1194,118 +1853,126 @@ let
           component
           dependencyOptions
           ;
-        previous = if component.modules or [ ] == [ ] then null else previous;
+        previous = if onlyMain then null else previous;
         flagValues = compileFlagValues;
         ghcOptions = componentCabalGhcOptions component ++ ghcOptions;
         # Written below: a module Main no longer needs must not be linked.
         modules = null;
       };
-      compileDrv =
-        pkgs.runCommand "${packageName}-compile"
-          (
-            {
-              nativeBuildInputs = [
-                hpkgs.ghc
-                pkgs.findutils
-              ]
-              ++ nativeBuildInputs;
-              inherit buildInputs;
-              passthru.localDependencyDb = compileLocalDbAttr;
-            }
-            // seed.attrs
-            // contentAddressedAttrs
-          )
-          ''
-                    mkdir -p "$out/build" build foreign-build
-                    cp -R ${projectedSource} source
-                    chmod -R u+w source
-                    cd source
+      # Writes the objects and their list to `$out`.
+      compileScript = ''
+                mkdir -p "$out/build" build foreign-build
+                cp -R ${projectedSource} source
+                chmod -R u+w source
+                ${lib.optionalString (
+                  setup != null
+                ) "cp -R ${setup}/source/. source && chmod -R u+w source"}
+                cd source
 
-                    common_flags=(
-            ${shellArrayLines (
-              compileFlags
-              ++ map (dir: "-i${dir}") sourceDirs
-              ++ [
-                "-odir"
-                "../build"
-                "-hidir"
-                "../build"
-                "-outputdir"
-                "../build"
-              ]
-            )}
-                    )
-                    package_flags=()
-            ${directPackageIdShell compileFlagValues}
-                    common_flags+=("''${package_flags[@]}")
-                    dynamic_library_path=${lib.escapeShellArg (lib.concatStringsSep ":" compileFlagValues.localDynamicLibraryDirs)}
-                    export DYLD_LIBRARY_PATH="$dynamic_library_path''${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-                    export LD_LIBRARY_PATH="$dynamic_library_path''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+                common_flags=(
+        ${shellArrayLines (
+          compileFlags
+          ++ map (dir: "-i${dir}") sourceDirs
+          ++ [
+            "-odir"
+            "../build"
+            "-hidir"
+            "../build"
+            "-outputdir"
+            "../build"
+          ]
+        )}
+                )
+                package_flags=()
+        ${compileFlagValues.packageFlagsShell}
+                common_flags+=("''${package_flags[@]}")
+                dynamic_library_path=${lib.escapeShellArg (lib.concatStringsSep ":" compileFlagValues.localDynamicLibraryDirs)}
+                export DYLD_LIBRARY_PATH="$dynamic_library_path''${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+                export LD_LIBRARY_PATH="$dynamic_library_path''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-                    main_source=""
-                    while IFS= read -r source_dir; do
-                      candidate="$source_dir/${mainPath}"
-                      if [ -f "$candidate" ]; then
-                        main_source="$candidate"
-                        break
-                      fi
-                    done <<'SOURCE_DIRS'
-            ${heredocLines sourceDirs}
-            SOURCE_DIRS
-                    test -n "$main_source"
+                main_source=""
+                while IFS= read -r source_dir; do
+                  candidate="$source_dir/${mainPath}"
+                  if [ -f "$candidate" ]; then
+                    main_source="$candidate"
+                    break
+                  fi
+                done <<'SOURCE_DIRS'
+        ${heredocLines sourceDirs}
+        SOURCE_DIRS
+                test -n "$main_source"
 
-                    ${
-                      lib.optionalString (seed.script != "") ''
-                        ghc -M -dep-suffix "" -dep-makefile ../modules.mk "''${common_flags[@]}" "$main_source"
-                        sed -n 's#^\.\./build/\(.*\)\.o : .*#\1#p' ../modules.mk | sort -u > ../modules
-                        ${seed.script}
-                      ''
-                    }ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "$main_source"
+                ${
+                  lib.optionalString (seed.script != "") ''
+                    ghc -M -dep-suffix "" -dep-makefile ../modules.mk "''${common_flags[@]}" "$main_source"
+                    sed -n 's#^\.\./build/\(.*\)\.o : .*#\1#p' ../modules.mk | sort -u > ../modules
+                    ${seed.script}
+                  ''
+                }${explainSplices component ''ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "$main_source"''}
 
-                    (cd ../build && find . \( -name '*.o' -o -name '*.dyn_o' -o -name '*.hi' -o -name '*.dyn_hi' \) -type f | sort | while IFS= read -r artifact; do
-                      mkdir -p "$out/build/$(dirname "$artifact")"
-                      cp "$artifact" "$out/build/$artifact"
-                    done)
+                (cd ../build && find . \( -name '*.o' -o -name '*.dyn_o' -o -name '*.hi' -o -name '*.dyn_hi' \) -type f | sort | while IFS= read -r artifact; do
+                  mkdir -p "$out/build/$(dirname "$artifact")"
+                  cp "$artifact" "$out/build/$artifact"
+                done)
 
-                    c_flags=(
-            ${shellArrayLines cCompileFlags}
-                    )
-                    c_source_index=0
-                    while IFS= read -r c_source; do
-                      test -n "$c_source" || continue
-                      test -f "$c_source"
-                      ghc -c "''${c_flags[@]}" "$c_source" \
-                        -o "../foreign-build/c-source-$c_source_index.o"
-                      c_source_index=$((c_source_index + 1))
-                    done <<'C_SOURCES'
-            ${heredocLines cSources}
-            C_SOURCES
-                    if [ "$c_source_index" -gt 0 ]; then
-                      mkdir -p "$out/build/foreign"
-                      cp ../foreign-build/*.o "$out/build/foreign/"
-                    fi
+                c_flags=(
+        ${shellArrayLines cCompileFlags}
+                )
+                c_source_index=0
+                while IFS= read -r c_source; do
+                  test -n "$c_source" || continue
+                  test -f "$c_source"
+                  ghc -c "''${c_flags[@]}" "$c_source" \
+                    -o "../foreign-build/c-source-$c_source_index.o"
+                  c_source_index=$((c_source_index + 1))
+                done ${
+                  if setup == null then
+                    "<<'C_SOURCES'"
+                  else
+                    "< <(cat - ${setup}/flags/${sanitizeName component.name}.c-sources <<'C_SOURCES'"
+                }
+        ${heredocLines cSources}
+        C_SOURCES
+                ${lib.optionalString (setup != null) ")"}
+                if [ "$c_source_index" -gt 0 ]; then
+                  mkdir -p "$out/build/foreign"
+                  cp ../foreign-build/*.o "$out/build/foreign/"
+                fi
 
-                    {
-                      find "$out/build" -name ${lib.escapeShellArg objectSuffix} -type f
-                      find "$out/build/foreign" -name '*.o' -type f 2>/dev/null || true
-                    } | sort -u > "$out/objects"
-                    test -s "$out/objects"
+                {
+                  find "$out/build" -name ${lib.escapeShellArg objectSuffix} -type f
+                  find "$out/build/foreign" -name '*.o' -type f 2>/dev/null || true
+                } | sort -u > "$out/objects"
+                test -s "$out/objects"
 
-                    printf '%s\n' ${
-                      lib.escapeShellArg (
-                        builtins.toJSON {
-                          schema = "penance/local-program-compile/1";
-                          package = pkg.name;
-                          inherit (pkg) version;
-                          component = component.name;
-                          inherit (component) kind;
-                          lockSchema = lock.schema;
-                          localDependencyDb = compileLocalDbAttr;
-                          inherit (compileFlagValues) directHackageUnitIds;
-                        }
-                      )
-                    } > "$out/metadata.json"
-          '';
+                printf '%s\n' ${
+                  lib.escapeShellArg (
+                    builtins.toJSON {
+                      schema = "penance/local-program-compile/1";
+                      package = pkg.name;
+                      inherit (pkg) version;
+                      component = component.name;
+                      inherit (component) kind;
+                      lockSchema = lock.schema;
+                      localDependencyDb = compileLocalDbAttr;
+                      inherit (compileFlagValues) directHackageUnitIds;
+                    }
+                  )
+                } > "$out/metadata.json"
+      '';
+      compileDrv = pkgs.runCommand "${packageName}-compile" (
+        {
+          nativeBuildInputs = [
+            hpkgs.ghc
+            pkgs.findutils
+          ]
+          ++ nativeBuildInputs;
+          inherit buildInputs;
+          passthru.localDependencyDb = compileLocalDbAttr;
+        }
+        // seed.attrs
+        // contentAddressedAttrs
+      ) compileScript;
       linkDrv =
         pkgs.runCommand packageName
           (
@@ -1324,18 +1991,32 @@ let
 
                     # GHC records these paths in the program, which would then keep the
                     # objects in its closure and depend on how they were built.
-                    ln -s ${compileDrv} objects
+                    ${
+                      if onlyMain then
+                        ''
+                          (
+                            out="$PWD/compiled"
+                            mkdir compile
+                            cd compile
+                            ${compileScript}
+                          )
+                          compiled="$PWD/compiled"
+                        ''
+                      else
+                        "compiled=${compileDrv}"
+                    }
+                    ln -s "$compiled" objects
                     object_args=()
                     while IFS= read -r object; do
                       test -n "$object" || continue
-                      object_args+=("objects''${object#${compileDrv}}")
-                    done < ${compileDrv}/objects
+                      object_args+=("objects''${object#"$compiled"}")
+                    done < "$compiled/objects"
 
                     link_flags=(
             ${shellArrayLines linkFlags}
                     )
                     package_flags=()
-            ${directPackageIdShell linkFlagValues}
+            ${linkFlagValues.packageFlagsShell}
                     link_flags+=("''${package_flags[@]}")
 
                     ghc "''${link_flags[@]}" "''${object_args[@]}" -o "$out/bin/${binName}"
@@ -1384,6 +2065,7 @@ let
       packageBuilds,
       externalContext,
       dependencyOptions,
+      dynamicLibraries,
       previous ? null,
       keepObjects ? false,
       ...
@@ -1404,6 +2086,7 @@ let
           previous
           keepObjects
           ;
+        dynamic = dynamicLibraries ? ${pkg.name};
       }
     else if
       component.kind == "executable" || component.kind == "test-suite" || component.kind == "benchmark"
@@ -1478,9 +2161,26 @@ let
 
   packageAttrsFromLock =
     srcPath: lockContext: dependencyOptions: lock: ghcOptions: runExecutables:
-    { base, keepObjects }:
+    {
+      base,
+      keepObjects,
+      splitPrograms,
+    }:
     let
       inherit (lockContext) hpkgs externalContext;
+      # An earlier build has objects but no bytecode, and module mode always
+      # compiles with `-dynamic-too` for splices.
+      dynamicLibraries =
+        if
+          keepObjects
+          || base != null
+          || (
+            splitPrograms && builtins.any (pkg: builtins.any componentNeedsFullDb pkg.components) lock.packages
+          )
+        then
+          builtins.listToAttrs (map (pkg: lib.nameValuePair pkg.name true) lock.packages)
+        else
+          dynamicPackages lock;
       packageBuilds = builtins.listToAttrs (
         map (
           pkg:
@@ -1501,6 +2201,7 @@ let
                     packageBuilds
                     externalContext
                     dependencyOptions
+                    dynamicLibraries
                     keepObjects
                     ;
                   previous =
@@ -1671,15 +2372,16 @@ rec {
         indexState = projectIndexState;
       };
       lockBuild =
-        if useLockComponents then
+        if useLockComponents || useLockModules then
           packageAttrsFromLock srcPath lockContext dependencyOptions lock ghcOptions runExecutables {
             inherit keepObjects;
             base = incrementalBase;
+            splitPrograms = useLockModules;
           }
         else
           null;
-      # Module mode builds programs; a program build compiles the modules of its
-      # package library itself, so libraries have no separate output.
+      # Module mode splits up programs, with their package's library. Other
+      # libraries are built, and shared, as in component mode.
       modulePackages = builtins.listToAttrs (
         map (
           pkg:
@@ -1689,11 +2391,13 @@ rec {
                 inherit (component) name;
                 value =
                   if component.main or null == null then
-                    throw "penanceProject: module mode builds programs; use component mode for `${pkg.name}:${component.name}`"
+                    lockBuild.packages.${pkg.name}.components.${component.name}
                   else
                     buildModuleProgram {
-                      inherit (lockContext) hpkgs;
+                      inherit (lockContext) hpkgs externalContext;
+                      packageBuilds = lockBuild.packages;
                       inherit
+                        dependencyOptions
                         srcPath
                         lock
                         ghcOptions

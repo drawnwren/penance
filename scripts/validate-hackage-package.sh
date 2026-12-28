@@ -273,7 +273,7 @@ cat >"$work_dir/flake.nix" <<EOF
         ];
       } ''
         mkdir -p "\$out"
-        \${penance.outPath}/scripts/validate-surface-parity.sh \\
+        bash \${penance.outPath}/scripts/validate-surface-parity.sh \\
           \${penanceSurface} \\
           \${haskellNixSurface} \\
           \${./project/$package_dir_name/$(basename "$cabal_file")} \\

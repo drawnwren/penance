@@ -8,7 +8,7 @@ where
 
 import Data.List (sort, sortOn)
 import qualified Data.Map.Strict as Map
-import Distribution.PackageDescription (PackageDescription (..), pkgName, pkgVersion)
+import Distribution.PackageDescription (BuildType (..), PackageDescription (..), buildType, pkgName, pkgVersion)
 import Distribution.Pretty (prettyShow)
 import Distribution.System (Platform (..))
 import Penance.BoundRelaxation (AllowNewer, renderAllowNewer)
@@ -74,6 +74,12 @@ packageJson plan packageLock = do
     , ("flags", maybe (Json.object []) (flagAssignmentJson . renderFlagAssignment) (Map.lookup (pkgName identifier) (resolvedLocalFlags plan)))
     , ("components", Json.array components)
     ]
+      ++ [ ("setupDepends", unitIdArray (sort (localUnitExternalDepends unit)))
+         | buildType (lockDescription packageLock) /= Simple
+         , unit <- resolvedLocalComponents plan
+         , localUnitPackageName unit == pkgName identifier
+         , localUnitComponent unit == "setup"
+         ]
 
 -- | The declared dependencies are the solver's input. Keeping them lets
 -- evaluation notice a `.cabal` edit that needs a new solve.

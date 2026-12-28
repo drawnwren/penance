@@ -1,0 +1,21 @@
+cabal-version: 3.8
+name: c2hs-modules
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+library
+  -- `Shape` imports `Kind`, but comes first.
+  exposed-modules: Numeric.AShape, Numeric.Kind
+  hs-source-dirs: src
+  include-dirs: include
+  c-sources: cbits/shape.c
+  build-depends: base >=4.20 && <5
+  build-tool-depends: c2hs:c2hs
+  default-language: Haskell2010
+
+executable c2hs-modules
+  main-is: Main.hs
+  hs-source-dirs: exe
+  build-depends: base >=4.20 && <5, c2hs-modules
+  default-language: Haskell2010

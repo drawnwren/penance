@@ -42,6 +42,7 @@ let
       filepath
       process
       time
+      transformers
     ];
     testHaskellDepends = with toolHpkgs; [
       base
@@ -131,7 +132,20 @@ let
             mkdir -p build-${series} "$out"
             (
               export PATH="${toolchain}/bin:$PATH"
+
+              # GHC links packages in the order of the package cache, and the
+              # toolchain's cache has the order of the file system it was unpacked on.
+              global="$(wasm32-wasi-ghc --print-global-package-db)"
+              packages="$PWD/packages-${series}"
+              wasm32-wasi-ghc-pkg init "$packages"
+              for conf in "$global"/*.conf; do
+                sed "s|\''${pkgroot}|$(dirname "$global")|g" "$conf" > package.conf
+                wasm32-wasi-ghc-pkg --global-package-db="$packages" register --force package.conf
+              done
+
               wasm32-wasi-ghc \
+                -clear-package-db \
+                -package-db "$packages" \
                 -O2 \
                 -Wall \
                 -package ghc \
@@ -145,6 +159,21 @@ let
           ''
         ) (builtins.attrNames ifaceCanonicalizerWasm)
       );
+  # Machine code, so that wasmtime does not compile the module in every build.
+  # Naming the target keeps out instructions that only the building machine has.
+  ifaceCanonicalizerNative = pkgs.runCommand "penance-iface-canonicalizer-native" { } (
+    ''
+      export HOME="$TMPDIR"
+      mkdir "$out"
+    ''
+    + pkgs.lib.concatStrings (
+      pkgs.lib.mapAttrsToList (series: wasm: ''
+        ${pkgs.wasmtime}/bin/wasmtime compile \
+          --target ${pkgs.stdenv.hostPlatform.rust.rustcTarget} \
+          ${wasm} -o "$out/${series}.cwasm"
+      '') ifaceCanonicalizerWasm
+    )
+  );
   ghcWasmIfaceCanonicalizer = pkgs.writeShellApplication {
     name = "penance-iface-canon";
     text = ''
@@ -159,8 +188,10 @@ let
       case "$version" in
     ''
     + pkgs.lib.concatStrings (
-      pkgs.lib.mapAttrsToList (series: wasm: ''
-        ${pkgs.lib.replaceStrings [ "." ] [ "" ] series}[0-9]*) wasm=${wasm} ;;
+      pkgs.lib.mapAttrsToList (series: _wasm: ''
+        ${
+          pkgs.lib.replaceStrings [ "." ] [ "" ] series
+        }[0-9]*) module=${ifaceCanonicalizerNative}/${series}.cwasm ;;
       '') ifaceCanonicalizerWasm
     )
     + ''
@@ -173,7 +204,7 @@ let
         export HOME="$TMPDIR"
         export XDG_CACHE_HOME="$TMPDIR/.cache"
       fi
-      exec ${pkgs.wasmtime}/bin/wasmtime run --dir / "$wasm" "$@"
+      exec ${pkgs.wasmtime}/bin/wasmtime run --allow-precompiled --dir / "$module" "$@"
     '';
   };
   penanceIfaceCanonicalizerProof =

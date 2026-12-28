@@ -1,0 +1,24 @@
+cabal-version: 3.8
+name: generated-modules
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+extra-source-files: include/*.h, snippets/*.hs
+data-files: data/*.txt
+
+library
+  exposed-modules: Calc, Greeting, Limits, Shipped
+  other-modules: Calc.Lexer, Calc.Parser, Paths_generated_modules, PackageInfo_generated_modules
+  autogen-modules: Paths_generated_modules, PackageInfo_generated_modules
+  hs-source-dirs: src
+  include-dirs: include
+  build-depends: array, base >=4.20 && <5, template-haskell
+  build-tool-depends: alex:alex, happy:happy
+  default-language: Haskell2010
+
+executable generated
+  main-is: Main.hs
+  hs-source-dirs: exe
+  include-dirs: include
+  build-depends: base >=4.20 && <5, generated-modules
+  default-language: Haskell2010

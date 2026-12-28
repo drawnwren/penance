@@ -64,9 +64,19 @@ Every Haskell output is content-addressed, so evaluators and builders need the
 `ca-derivations` feature. When a library is rebuilt with an unchanged interface,
 the components that import it are not compiled again; programs are only linked.
 
-A component that uses Template Haskell is different: its splices could run any
-library it depends on, so it is compiled again whenever the code of one changes.
-List the local libraries its splices do run, and it ignores the others' code:
+A component that uses Template Haskell is different: it is compiled again when
+the code of a library that its splices run changes. Penance reads the splices to
+find those libraries. `makeLenses ''Config` runs only `lens`, for example, so
+such a component ignores changes to the code of all local libraries.
+
+Penance goes by names and imports, without parsing Haskell. If in doubt it
+assumes that a splice may run a library. These help it to tell:
+
+- importing local modules `qualified`, or with an import list;
+- no `#define`, `#include` or preprocessor in modules with splices;
+- no `mixins` or Backpack in the component.
+
+You can also list the local libraries yourself:
 
 ```cabal
 library
@@ -76,10 +86,14 @@ library
 
 List packages by name, separated by spaces or commas; an empty value means that
 splices run no local library. What a listed library itself uses is included.
-Names must be in `build-depends`, and a splice that runs anything else fails to
-compile. Cabal ignores the field, so a misspelt name has no effect. Hackage
-packages are always available to splices, as are sublibraries and Backpack
-instantiations.
+Names must be in `build-depends`. Cabal ignores the field, so a misspelt name
+has no effect. Hackage packages are always available to splices, as are
+sublibraries and Backpack instantiations.
+
+A splice that runs any other library fails to compile, and the error mentions
+`x-splice-depends`. Penance itself can overlook one case: a splice that needs an
+orphan instance from a local module, and names nothing else from there. Set the
+field if that happens.
 
 ## Module mode
 
@@ -88,15 +102,46 @@ built from one content-addressed derivation per module. It is experimental and
 needs `dynamic-derivations` and `recursive-nix` on the
 evaluator and builders.
 
-It builds programs only, and evaluation stops with an explanation when the
-program or its package library:
+Programs may depend on Hackage packages, other local packages, and sublibraries.
+Those are built as in component mode, and `packages.<name>.components.lib` is the
+component build. The library of the program's own package is split into modules
+too, if its language, default extensions, `ghc-options` and `cpp-options` are the
+program's.
 
-- depends on another local package or on a Hackage package
-- has C sources
-- is not in a package at the project root
-- uses compiler settings that differ between the library and the program
+It is built whole if it has C sources or native libraries, if it or the program
+uses `mixins`, or if the package has a setup script.
 
-Use component mode for those.
+## Generated modules and file inputs
+
+A module without a Haskell source is made from its `.x`, `.y`, `.ly`, `.hsc` or
+`.chs` file, in both modes. Declare the tool, so that the lock pins it; `hsc2hs`
+comes with GHC:
+
+```cabal
+build-tool-depends: alex:alex, happy:happy
+```
+
+Splices can read files in the source directories, and those that
+`extra-source-files` or `data-files` list. Paths are relative to the package. In
+module mode, Haskell files have to be listed. Keep changelogs in
+`extra-doc-files`, so that they do not rebuild components with splices.
+
+`Paths_` and `PackageInfo_` modules work. `getDataFileName` finds the package's
+`data-files` in the store. The other directories, such as `getBinDir`, fail unless
+the environment sets them, since Penance does not install a package as a whole.
+
+### Setup scripts
+
+For `build-type: Configure` and `Custom`, one derivation compiles and runs the
+setup script. Penance then builds the components itself, with the modules, files
+and options the script made, whether they come from `configure`, a `.buildinfo`
+file, a hook, or a preprocessor. The script runs again after any change to the
+package, but the components only rebuild if its results change.
+
+- Cabal checks version bounds when it configures, so `allow-newer` does not help
+  such a package.
+- Hooks that replace the build or install step have no effect on the components.
+- `build-type: Hooks` and `Make` are rejected.
 
 ## Incremental builds
 

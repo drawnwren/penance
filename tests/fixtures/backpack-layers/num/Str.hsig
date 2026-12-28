@@ -1,0 +1,7 @@
+signature Str where
+
+import Prelude (Int)
+
+data ByteString
+
+length :: ByteString -> Int

@@ -92,6 +92,15 @@ forAllSystems (
     inherit (groups.penance)
       cSourcesExecutable
       penanceBackpackInstances
+      penanceBackpackLayers
+      penanceBackpackModules
+      penanceBackpackMixins
+      penanceBackpackProjection
+      penanceCustomSetup
+      penanceGhc914
+      penanceGhc914Dyndrv
+      penanceGeneratedModules
+      penanceBackpackRebuildMatrix
       penanceBackpackReal
       penanceBenchChecks
       penanceBenchDevShell
@@ -159,6 +168,9 @@ forAllSystems (
       penanceHsBootThDyndrv
       penanceHsBootThDyndrvPlanner
       penanceGranularityEquivalence
+      penanceCustomSetupDyndrv
+      penanceGeneratedModulesDyndrv
+      penanceModuleDependencies
       penanceModuleGranularBench
       penanceProbePlanner
       penanceProbePlannerConsumer

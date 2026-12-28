@@ -18,6 +18,7 @@ import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as Char8
 import Data.Foldable (toList)
 import Data.List (intercalate, nub, sort)
+import qualified Data.Map.Lazy as Map
 import Data.Maybe (catMaybes)
 import qualified Distribution.Compat.NonEmptySet as NonEmptySet
 import Distribution.Compiler (AbiTag (NoAbiTag), unknownCompilerInfo)
@@ -45,6 +46,7 @@ import Distribution.System (Platform)
 import Distribution.Types.ComponentRequestedSpec (ComponentRequestedSpec (..))
 import Distribution.Types.LibraryName (LibraryName (..))
 import Penance.ModulePlan (hasAnnPragma, languagePragmas, needsDbFullFor)
+import Penance.Splices (SourceModule (..))
 import Penance.Types (CompilerId, ComponentKind (..), renderCompilerId)
 import System.FilePath (takeExtension, (</>))
 
@@ -66,6 +68,13 @@ data LockComponent = LockComponent
   , lockComponentSignatures :: [String]
   , lockComponentMain :: Maybe FilePath
   , lockComponentNeedsFullDb :: Bool
+  , -- | Modules without a Haskell source, each with the file below the package
+    -- that a preprocessor makes it from.
+    lockComponentGenerated :: [(String, FilePath)]
+  , -- | Modules for which there is no file at all.
+    lockComponentMissing :: [String]
+  , -- | The modules with a source.
+    lockComponentSources :: Map.Map String SourceModule
   }
 
 -- | Parse a package and resolve its conditionals exactly as the solver did: with
@@ -132,6 +141,9 @@ libraryComponent name lib =
         , lockComponentSignatures = map prettyShow (signatures lib)
         , lockComponentMain = Nothing
         , lockComponentNeedsFullDb = False
+        , lockComponentGenerated = []
+        , lockComponentMissing = []
+        , lockComponentSources = Map.empty
         }
 
 subLibraryComponent :: Library -> LockComponent
@@ -148,6 +160,9 @@ executableComponent exe =
         , lockComponentSignatures = []
         , lockComponentMain = Just (modulePath exe)
         , lockComponentNeedsFullDb = False
+        , lockComponentGenerated = []
+        , lockComponentMissing = []
+        , lockComponentSources = Map.empty
         }
 
 testSuiteComponent :: TestSuite -> LockComponent
@@ -162,6 +177,9 @@ testSuiteComponent test =
         , lockComponentSignatures = []
         , lockComponentMain = mainPath
         , lockComponentNeedsFullDb = False
+        , lockComponentGenerated = []
+        , lockComponentMissing = []
+        , lockComponentSources = Map.empty
         }
 
 benchmarkComponent :: Benchmark -> LockComponent
@@ -176,6 +194,9 @@ benchmarkComponent bench =
         , lockComponentSignatures = []
         , lockComponentMain = mainPath
         , lockComponentNeedsFullDb = False
+        , lockComponentGenerated = []
+        , lockComponentMissing = []
+        , lockComponentSources = Map.empty
         }
 
 libraryComponentName :: LibraryName -> LockComponentName
@@ -200,21 +221,49 @@ benchmarkMainPath bench =
 moduleNameToPath :: String -> FilePath
 moduleNameToPath = map (\ch -> if ch == '.' then '/' else ch) . (++ ".hs")
 
--- | Decide whether a component runs Template Haskell. The reader takes a path
--- below the project root and yields nothing for a missing file.
+-- | Decide whether a component runs Template Haskell, and find the modules that
+-- a preprocessor makes. The reader takes a path below the project root and
+-- yields nothing for a missing file.
 classifyLockComponent :: Monad m => (FilePath -> m (Maybe BS.ByteString)) -> FilePath -> LockComponent -> m LockComponent
-classifyLockComponent readSource packagePath component
-  | needsDbFullFor extensions False = pure component {lockComponentNeedsFullDb = True}
-  | otherwise = do
-      sources <- catMaybes <$> traverse firstExisting (componentSourceCandidates packagePath component)
-      pure component {lockComponentNeedsFullDb = any sourceNeedsFullDb sources}
+classifyLockComponent readSource packagePath component = do
+  found <- catMaybes <$> traverse findSource sources
+  pure
+    component
+      { lockComponentNeedsFullDb =
+          needsDbFullFor extensions False || or [sourceNeedsFullDb contents | (_, _, contents) <- found]
+      , lockComponentGenerated =
+          [(source, path) | (source, path, _) <- found, takeExtension path `elem` preprocessed]
+      , lockComponentMissing = [source | source <- sources, source `notElem` [name | (name, _, _) <- found]]
+      , lockComponentSources = Map.fromList [(name, sourceModule path contents) | (name, path, contents) <- found]
+      }
   where
-    extensions = map prettyShow (defaultExtensions (lockComponentBuildInfo component))
-    sourceNeedsFullDb source =
-      let pragmas = pragmaText source
+    info = lockComponentBuildInfo component
+    extensions = map prettyShow (defaultExtensions info)
+    sources = nub (lockComponentModules component ++ lockComponentSignatures component ++ maybe [] (: []) (lockComponentMain component))
+    sourceDirs = if null (hsSourceDirs info) then ["."] else map prettyShow (hsSourceDirs info)
+    sourceModule path contents =
+      SourceModule
+        { sourcePath = path
+        , sourceBytes = contents
+        , sourceExtensions = extensions ++ languagePragmas (pragmaText contents)
+        , sourceSplices = needsDbFullFor extensions False || sourceNeedsFullDb contents
+        }
+    sourceNeedsFullDb contents =
+      let pragmas = pragmaText contents
        in needsDbFullFor (languagePragmas pragmas) (hasAnnPragma pragmas)
-    firstExisting [] = pure Nothing
-    firstExisting (path : rest) = readSource path >>= maybe (firstExisting rest) (pure . Just)
+    findSource source =
+      firstExisting
+        source
+        [ below sourceDir (base ++ extension)
+        | (base, variants) <- sourceVariants source
+        , sourceDir <- sourceDirs
+        , extension <- variants
+        ]
+    firstExisting _ [] = pure Nothing
+    firstExisting source (path : rest) =
+      readSource (below packagePath path) >>= maybe (firstExisting source rest) (\contents -> pure (Just (source, path, contents)))
+    below "." path = path
+    below directory path = directory </> path
 
 -- | Only the pragmas of a source file; scanning whole files as String is slow.
 pragmaText :: BS.ByteString -> String
@@ -230,22 +279,15 @@ pragmaText source =
   where
     close = Char8.pack "#-}"
 
-componentSourceCandidates :: FilePath -> LockComponent -> [[FilePath]]
-componentSourceCandidates packagePath component =
-  [ [below packagePath (below sourceDir relative) | relative <- sourceVariants source]
-  | source <- nub (lockComponentModules component ++ maybe [] (: []) (lockComponentMain component))
-  , sourceDir <- sourceDirs
-  ]
-  where
-    configuredSourceDirs = map prettyShow (hsSourceDirs (lockComponentBuildInfo component))
-    sourceDirs = if null configuredSourceDirs then ["."] else configuredSourceDirs
-    below "." path = path
-    below directory path = directory </> path
-
-sourceVariants :: FilePath -> [FilePath]
+-- | Extensions to look for, in order. A preprocessor's input only counts if no
+-- source directory has a Haskell file.
+sourceVariants :: FilePath -> [(FilePath, [String])]
 sourceVariants source
-  | takeExtension source `elem` [".hs", ".lhs", ".hsig"] = [source]
-  | otherwise =
-      let moduleSource = map (\ch -> if ch == '.' then '/' else ch) source
-       in map (moduleSource ++) [".hs", ".lhs", ".hsig"]
+  | takeExtension source `elem` haskell = [(source, [""])]
+  | otherwise = [(base, haskell), (base, preprocessed)]
+  where
+    haskell = [".hs", ".lhs", ".hsig"]
+    base = map (\ch -> if ch == '.' then '/' else ch) source
 
+preprocessed :: [String]
+preprocessed = [".x", ".y", ".ly", ".hsc", ".chs"]

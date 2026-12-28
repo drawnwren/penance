@@ -1,0 +1,7 @@
+signature Str where
+
+data ByteString
+
+pack :: String -> ByteString
+
+unpack :: ByteString -> String

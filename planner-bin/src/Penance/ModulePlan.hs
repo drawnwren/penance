@@ -21,6 +21,7 @@ import Penance.Types
   , renderPenanceSchema
   )
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
+import System.FilePath (isAbsolute)
 
 data LockComponent = LockComponent
   { lockComponentName :: String
@@ -97,8 +98,10 @@ sourceInComponent :: FilePath -> LockComponent -> Bool
 sourceInComponent source component =
   any inDir (map normalizeSourceDir (lockSourceDirs component))
   where
+    -- A generated source is outside the package, so its component is unknown.
     inDir dir =
-      dir == "."
+      isAbsolute source
+        || dir == "."
         || source == dir
         || (dir ++ "/") `isPrefixOf` source
 
@@ -174,6 +177,7 @@ moduleJson plan =
     , ("hiDeps", array (map string (planHiDeps plan)))
     , ("extensions", array (map string (planExtensions plan)))
     , ("ann", bool (planAnnPragma plan))
+    , ("readsFiles", bool (needsDbFull plan || any (`elem` ["CPP", "CApiFFI"]) (planExtensions plan)))
     , ("db", string (renderPackageDbKind (if needsDbFull plan then FullPackageDb else InterfacePackageDb)))
     ]
 

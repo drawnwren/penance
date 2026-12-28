@@ -1,0 +1,5 @@
+signature Str where
+
+data ByteString
+
+pack :: String -> ByteString

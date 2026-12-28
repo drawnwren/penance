@@ -40,9 +40,10 @@ pkgs.runCommand "penance-incremental-proof" { } ''
   # Control: the earlier build has the old values, so stale reuse would show.
   test "$(grep -c before "$out/before")" = 3
 
-  # GHC's output does not depend on the earlier build either.
+  # GHC's output does not depend on the earlier build either. Only the dynamic
+  # interfaces are extra: a clean build leaves them out if nothing needs them.
   cmp ${incremental.packages.consumer}/lib/*.a ${clean.packages.consumer}/lib/*.a
-  diff -r ${incremental.packages.consumer.iface}/lib/ghc ${clean.packages.consumer.iface}/lib/ghc
+  diff -r -x '*.dyn_hi' ${incremental.packages.consumer.iface}/lib/ghc ${clean.packages.consumer.iface}/lib/ghc
 
   # The program does not keep its objects.
   if grep -rq -- -compile ${incremental.packages.consumer.components."exe:report"}; then

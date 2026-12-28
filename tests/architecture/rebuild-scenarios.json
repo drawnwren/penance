@@ -154,46 +154,6 @@
       "required": true,
       "failure": null,
       "notes": "Body-only edit in the dependency of a Template Haskell splice must rebuild the dependency object, the dbFull splice module, planner, and assemble; the dbIface sibling module is excluded by the exact set."
-    },
-    {
-      "id": "M5-backpack-hsig-edit-rebuild-count",
-      "milestone": "M5",
-      "title": "Backpack signature edit rebuild count",
-      "status": "failing",
-      "attr": "penanceBackpackReal",
-      "fixture": "tests/fixtures/backpack-multi-instance",
-      "edit": {
-        "type": "replace",
-        "file": "src/Data/MyAbstractMap.hsig",
-        "patch": {
-          "find": "data Map k v\n\n",
-          "replace": "data Map k v\n\n-- Rebuild scenario signature edit.\n\n"
-        }
-      },
-      "expectedMaxRebuildEvents": null,
-      "required": true,
-      "failure": "The Backpack rebuild matrix is not implemented, so this signature edit records the current derivation set without an enforced bound.",
-      "notes": "This row becomes bounded when indefinite units and instantiations have measured rebuild scopes."
-    },
-    {
-      "id": "M5-backpack-impl-body-edit-rebuild-count",
-      "milestone": "M5",
-      "title": "Backpack implementation body edit rebuild count",
-      "status": "failing",
-      "attr": "penanceBackpackReal",
-      "fixture": "tests/fixtures/backpack-multi-instance",
-      "edit": {
-        "type": "replace",
-        "file": "impl-list/Impl/ListMap.hs",
-        "patch": {
-          "find": "size (Map entries) = length entries\n",
-          "replace": "size (Map entries) = length entries + 0\n"
-        }
-      },
-      "expectedMaxRebuildEvents": null,
-      "required": true,
-      "failure": "The Backpack rebuild matrix is not implemented, so this implementation-body edit records the current derivation set without an enforced bound.",
-      "notes": "This row becomes bounded when implementation body edits cut off unchanged instantiation interfaces."
     }
   ]
 }

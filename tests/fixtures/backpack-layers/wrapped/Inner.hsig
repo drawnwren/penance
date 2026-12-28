@@ -1,0 +1,9 @@
+signature Inner where
+
+import Prelude (Int, String)
+
+data ByteString
+
+pack :: String -> ByteString
+unpack :: ByteString -> String
+length :: ByteString -> Int

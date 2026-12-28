@@ -1,0 +1,44 @@
+cabal-version: 3.8
+name: backpack-mixins
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+library greeting
+  exposed-modules: Greeting
+  signatures: Str
+  hs-source-dirs: greeting
+  build-depends: base >=4.20 && <5
+  default-language: Haskell2010
+
+library getter
+  exposed-modules: ReadTwice
+  signatures: Getter
+  hs-source-dirs: getter
+  build-depends: base >=4.20 && <5
+  default-language: Haskell2010
+
+library own-list
+  exposed-modules: Own.List
+  hs-source-dirs: own-list
+  build-depends: base >=4.20 && <5
+  default-language: Haskell2010
+
+executable mixins
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends:
+    base >=4.20 && <5,
+    bytestring,
+    StateVar ==1.2.2,
+    backpack-mixins:greeting,
+    backpack-mixins:getter,
+    backpack-mixins:own-list
+  mixins:
+    base hiding (Data.List),
+    bytestring (Data.ByteString.Char8 as Strict, Data.ByteString.Lazy.Char8 as Lazy),
+    backpack-mixins:own-list (Own.List as Data.List),
+    backpack-mixins:greeting (Greeting as Greeting.Lazy) requires (Str as Lazy),
+    backpack-mixins:greeting (Greeting as Greeting.Strict) requires (Str as Strict),
+    backpack-mixins:getter requires (Getter as Data.StateVar)
+  default-language: Haskell2010

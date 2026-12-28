@@ -1,6 +1,8 @@
 module Main (main) where
 
 import Control.Monad (foldM, forM_, unless, when)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (except, runExceptT)
 import Data.List (dropWhileEnd, find, intercalate, isInfixOf, isPrefixOf, isSuffixOf, nub, sort)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Time.Clock (getCurrentTime)
@@ -18,6 +20,7 @@ import Penance.Bench.Common
   )
 import Penance.Json (Json (..), parseJson, renderJson)
 import qualified Penance.Json as Json
+import Penance.Json.Decode (asObject, requiredString)
 import Penance.Types
   ( BenchmarkAction (..)
   , BenchmarkBackend (..)
@@ -170,8 +173,8 @@ usage =
       , "  --repeat N           repeat runnable measurements N times (default: 1);"
       , "                       repeats after the first are normally cached and are"
       , "                       marked so. Use bench-workflows to compare speed"
-      , "  --rebuild            pass --rebuild to nix build: reruns only the top-level"
-      , "                       derivation and checks that it is reproducible"
+      , "  --rebuild            build the top-level derivation of each target again"
+      , "                       and check that it is reproducible"
       , "  --dry-run            use nix build --dry-run instead of real builds"
       , "  --keep-going         continue after a failed runnable measurement"
       , "  --allow-not-implemented"
@@ -420,13 +423,13 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
                   else
                     ( BuildAction
                     , ["build", buildRef, "--out-link", outLink, "-L"]
-                        ++ if optRebuild options then ["--rebuild"] else []
                     )
               warmupArgs = ["build", buildRef, "--out-link", warmupLink, "-L"]
               warmupCommand = optNixBin options ++ " " ++ unwords warmupArgs
-              buildCommand = optNixBin options ++ " " ++ unwords buildArgs
-          -- Outputs exist after the first repeat's --rebuild re-realizes them,
-          -- so later repeats can skip the untimed warmup build.
+              buildCommand =
+                optNixBin options ++ " " ++ unwords buildArgs
+                  ++ (if optRebuild options then " (built again and compared)" else "")
+          -- Outputs exist after the first repeat, so later repeats can skip the untimed warmup build.
           let doWarmup = optRebuild options && not (optDryRun options) && repeatIndex == 1
           warmupResult <-
             if doWarmup
@@ -435,7 +438,10 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
           buildResult <-
             if trStatus warmupResult /= 0
               then pure warmupResult
-              else timedRunToLog buildLog (optNixBin options) buildArgs
+              else
+                if optRebuild options && not (optDryRun options)
+                  then rebuildAndCompare options buildLog (fromMaybe "" drvPath) warmupLink outLink
+                  else timedRunToLog buildLog (optNixBin options) buildArgs
           let warmupFailed = trStatus warmupResult /= 0
               (rowLogPath, rowCommandText)
                 | not doWarmup = (buildLog, buildCommand)
@@ -567,6 +573,71 @@ timedRunToLog logPath command args =
     end <- nowMillis
     pure TimedResult {trStatus = exitCodeInt code, trWallMs = end - start}
 
+-- | Build what is behind a link again, and fail if the result differs.
+--
+-- For a content-addressed derivation, `nix build --rebuild` ignores a different
+-- result. A copy with one more variable has to be built, and gives the same path
+-- only for the same content. For others with content-addressed inputs, it can only
+-- check the resolved derivation, which the output names.
+rebuildAndCompare :: Options -> FilePath -> FilePath -> FilePath -> FilePath -> IO TimedResult
+rebuildAndCompare options logPath evaluated builtLink outLink = do
+  built <- canonicalizePath builtLink
+  start <- nowMillis
+  outcome <- runExceptT $ do
+    (path, derivation) <- nix ["derivation", "show", evaluated] "" >>= decode >>= except . shownDerivation
+    if isContentAddressed derivation
+      then do
+        now <- lift nowMillis
+        copy <- trim <$> nix ["derivation", "add"] (renderJson (JsonObject (withVariable ("again-" ++ show now) derivation)))
+        first <- outputs evaluated
+        second <- outputs copy
+        when (first /= second) . except . Left $
+          unlines (("not deterministic: " ++ path ++ " gave different outputs") : first ++ ["and"] ++ second)
+      else do
+        information <- nix ["path-info", "--json", built] "" >>= decode
+        deriver <- except $ do
+          fields <- asObject "path-info output" information >>= asObject "path information" . snd . firstField
+          requiredString "deriver" fields
+        () <$ nix ["build", "--no-link", "-L", "--rebuild", deriver ++ "^*"] ""
+    () <$ nix ["build", built, "--out-link", outLink] ""
+  either (appendUtf8File logPath) pure outcome
+  end <- nowMillis
+  pure TimedResult {trStatus = either (const 1) (const 0) outcome, trWallMs = end - start}
+  where
+    decode = except . parseJson
+    outputs drv = lines <$> nix ["build", "--no-link", "--print-out-paths", "-L", drv ++ "^*"] ""
+    firstField fields = case fields of
+      field' : _ -> field'
+      [] -> ("", JsonNull)
+    trim = takeWhile (/= '\n')
+    nix args input = do
+      (code, out, err) <- lift (readCreateProcessWithExitCode (proc (optNixBin options) args) input)
+      lift (appendUtf8File logPath (unlines [unwords (optNixBin options : args), err]))
+      case code of
+        ExitSuccess -> pure out
+        ExitFailure _ -> except (Left err)
+    shownDerivation value = do
+      fields <- asObject "derivation show output" value
+      -- Newer versions of Nix wrap the derivations.
+      derivations <- maybe (Right fields) (asObject "derivations") (lookup "derivations" fields)
+      case derivations of
+        [(path, shown)] -> (,) path <$> asObject "derivation" shown
+        _ -> Left "expected one derivation"
+    isContentAddressed derivation =
+      or
+        [ -- A fixed output has a "hash" too.
+          "hashAlgo" `elem` map fst output && "hash" `notElem` map fst output
+        | Just (JsonObject outputs') <- [lookup "outputs" derivation]
+        , (_, JsonObject output) <- outputs'
+        ]
+    withVariable value derivation =
+      [ (name, if name == "env" then withEntry field' else field')
+      | (name, field') <- derivation
+      ]
+      where
+        withEntry (JsonObject variables) = JsonObject (("PENANCE_REBUILD", JsonString value) : variables)
+        withEntry other = other
+
 pathNarSize :: Options -> FilePath -> IO Integer
 pathNarSize options path = do
   exists <- doesPathExist path
@@ -586,10 +657,11 @@ pathNarSize options path = do
             Left _ -> pure 0
 
 decodeNarSize :: Json -> Either String Integer
-decodeNarSize value = do
-  values <- expectArray "path-info output" value
-  case values of
-    JsonObject fields : _ -> numberField "narSize" fields
+decodeNarSize value =
+  case value of
+    JsonArray (JsonObject fields : _) -> numberField "closureSize" fields
+    -- Since Nix 2.19.
+    JsonObject ((_, JsonObject fields) : _) -> numberField "closureSize" fields
     _ -> Left "path-info output did not contain an object"
 
 summaryJsonValue :: String -> String -> Options -> Int -> [Row] -> Json
@@ -921,10 +993,6 @@ tsvHeader = intercalate "\t" baseTsvHeaderFields
 expectObject :: String -> Json -> IO [(String, Json)]
 expectObject _ (JsonObject fields) = pure fields
 expectObject context other = die ("expected JSON object for " ++ context ++ ", got " ++ show other)
-
-expectArray :: String -> Json -> Either String [Json]
-expectArray _ (JsonArray values) = Right values
-expectArray context other = Left ("expected JSON array for " ++ context ++ ", got " ++ show other)
 
 arrayField :: String -> [(String, Json)] -> IO [Json]
 arrayField name fields =
