@@ -30,6 +30,16 @@ jobs:
         run: |
           exec > >(tee "$RUNNER_TEMP/checks.log") 2>&1
           system=$(nix eval --raw --impure --expr builtins.currentSystem)
+          # The committed locks and Wasm files were made on Linux, and other systems
+          # do not reproduce them byte for byte.
+          linux_only=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            linux_only=(
+              ".#checks.$system.repent-lock-proof"
+              ".#checks.$system.planner-wasm-provenance"
+              ".#checks.$system.iface-canonicalizer-wasm-provenance"
+            )
+          fi
           nix build -L --keep-going \
             ".#checks.$system.nix-format" \
             ".#checks.$system.architecture-suite-static" \
@@ -38,23 +48,24 @@ jobs:
             ".#checks.$system.workflow-bench-static" \
             ".#checks.$system.penance-tests" \
             ".#checks.$system.hackage-lock-resolution" \
-            ".#checks.$system.repent-lock-proof" \
             ".#checks.$system.shared-package-set" \
             ".#checks.$system.allow-newer" \
             ".#checks.$system.incremental" \
             ".#checks.$system.splice-depends" \
             ".#checks.$system.incremental-9_14" \
             ".#checks.$system.splice-depends-9_14" \
-            ".#checks.$system.planner-wasm-provenance" \
             ".#checks.$system.lowerer-wasm-provenance" \
-            ".#checks.$system.iface-canonicalizer-wasm-provenance"
+            "${linux_only[@]}"
       # Job logs need a GitHub login; annotations do not.
       - name: Report the Nix errors
         if: failure()
         shell: bash
         run: |
-          report=$(grep -A 15 -E '(^|[[:space:]])error:' "$RUNNER_TEMP/checks.log" | tail -n 60 | cut -c 1-300) ||
-            report=$(tail -n 40 "$RUNNER_TEMP/checks.log" | cut -c 1-300)
+          report=$(
+            grep '❌' "$RUNNER_TEMP/checks.log" | sort -u
+            grep -A 25 -E "^error: (Cannot build|unable)" "$RUNNER_TEMP/checks.log" | tail -n 250 | cut -c 1-300
+          ) ||
+            report=$(tail -n 60 "$RUNNER_TEMP/checks.log" | cut -c 1-300)
           report=${report//'%'/'%25'}
           report=${report//$'\r'/}
           echo "::error title=Nix errors::${report//$'\n'/'%0A'}"
