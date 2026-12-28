@@ -26,9 +26,11 @@ jobs:
           extra-conf: extra-experimental-features = wasm-builtin ca-derivations
       - uses: DeterminateSystems/flakehub-cache-action@main
       - name: Static architecture and Haskell checks
+        shell: bash
         run: |
+          exec > >(tee "$RUNNER_TEMP/checks.log") 2>&1
           system=$(nix eval --raw --impure --expr builtins.currentSystem)
-          nix build -L \
+          nix build -L --keep-going \
             ".#checks.$system.nix-format" \
             ".#checks.$system.architecture-suite-static" \
             ".#checks.$system.haskell-nix-baseline-static" \
@@ -46,6 +48,16 @@ jobs:
             ".#checks.$system.planner-wasm-provenance" \
             ".#checks.$system.lowerer-wasm-provenance" \
             ".#checks.$system.iface-canonicalizer-wasm-provenance"
+      # Job logs need a GitHub login; annotations do not.
+      - name: Report the Nix errors
+        if: failure()
+        shell: bash
+        run: |
+          report=$(grep -A 15 -E '(^|[[:space:]])error:' "$RUNNER_TEMP/checks.log" | tail -n 60 | cut -c 1-300) ||
+            report=$(tail -n 40 "$RUNNER_TEMP/checks.log" | cut -c 1-300)
+          report=${report//'%'/'%25'}
+          report=${report//$'\r'/}
+          echo "::error title=Nix errors::${report//$'\n'/'%0A'}"
       - name: Evaluate copyable examples
         run: |
           nix flake check path:./examples/basic \
