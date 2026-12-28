@@ -131,7 +131,20 @@ let
             mkdir -p build-${series} "$out"
             (
               export PATH="${toolchain}/bin:$PATH"
+
+              # GHC links packages in the order of the package cache, and the
+              # toolchain's cache has the order of the file system it was unpacked on.
+              global="$(wasm32-wasi-ghc --print-global-package-db)"
+              packages="$PWD/packages-${series}"
+              wasm32-wasi-ghc-pkg init "$packages"
+              for conf in "$global"/*.conf; do
+                sed "s|\''${pkgroot}|$(dirname "$global")|g" "$conf" > package.conf
+                wasm32-wasi-ghc-pkg --global-package-db="$packages" register --force package.conf
+              done
+
               wasm32-wasi-ghc \
+                -clear-package-db \
+                -package-db "$packages" \
                 -O2 \
                 -Wall \
                 -package ghc \
