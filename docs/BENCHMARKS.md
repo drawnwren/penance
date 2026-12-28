@@ -195,9 +195,8 @@ nix eval --raw .#packages.$(nix eval --raw --impure --expr builtins.currentSyste
 
 The `penanceBench*` rows evaluate and dry-run real Haskell build derivations in module and component mode. The recorded run below predates that change: it measured the removed graph-plan prototype and needs to be repeated.
 
-The harness uses `PENANCE_NIX_BIN` when set. Otherwise every app and recursive
-builder uses the pinned `pkgs.nix` in its closure. Set the override explicitly
-when exercising evaluator extensions, such as a Nix build with `builtins.wasm`.
+The harness uses `PENANCE_NIX_BIN` when set, and otherwise the `nix` on your `PATH`.
+It must be Determinate Nix: evaluating Penance needs `builtins.wasm`.
 
 ## First Local Run
 

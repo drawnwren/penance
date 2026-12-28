@@ -101,7 +101,9 @@ metrics="$out_dir/metrics.tsv"
 work="$(mktemp -d "${TMPDIR:-/tmp}/penance-workflows.XXXXXX")"
 work="$(cd "$work" && pwd -P)"
 cleanup() {
-  if [[ "$keep_work" == 1 ]]; then echo "kept $work" >&2; else rm -rf "$work"; fi
+  if [[ "$keep_work" == 1 ]]; then echo "kept $work" >&2; return; fi
+  chmod -R u+w "$work"
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
