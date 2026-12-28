@@ -11,16 +11,23 @@ beyond package boundaries.
 
 ## Prerequisites
 
-- Determinate Nix with flakes and `wasm-builtin` for planner-backed evaluation
-- GHC 9.10.2 or 9.10.3 as selected by the committed lock
-- `ca-derivations`, `dynamic-derivations`, and `recursive-nix` for the module backend
+- Determinate Nix with flakes and the `wasm-builtin` and `ca-derivations`
+  experimental features (required)
+- GHC 9.12 or 9.14, as selected by the committed lock (tested with 9.12.3 and
+  9.14.1)
+- `dynamic-derivations` and `recursive-nix` for the module backend
 
 | Nix environment | Available Penance surface |
 |---|---|
-| Stock Nix, IFD disabled | Lock-backed component packages and development shells |
-| Determinate Nix with `wasm-builtin` | Planner graph plus lock-backed component mode |
-| Determinate Nix with `ca-derivations` | Optional content-addressed component builds |
-| Determinate Nix plus recursive Nix/dynamic derivations | Experimental module mode |
+| Determinate Nix with `wasm-builtin` and `ca-derivations`, IFD disabled | Component packages and development shells |
+| The same plus recursive Nix/dynamic derivations | Experimental module mode |
+
+Enable both features in the `nix.conf` of the Nix daemon and of every builder,
+then restart the daemon:
+
+```
+extra-experimental-features = wasm-builtin ca-derivations
+```
 
 ## Quick Start
 
@@ -37,12 +44,11 @@ Add Penance as a flake input, expose a project, and commit the generated lock:
       forAllSystems = nixpkgs.lib.genAttrs systems;
       projectFor = system: penance.lib.${system}.penanceProject {
         src = ./.;
-        compiler = "ghc-9.10.3";
+        compiler = "ghc-9.12.3";
         index-state = "2026-04-01T00:00:00Z";
         mode = "component";
         hackageNix = ./nix/penance-hackage;
         includeRepent = true;
-        contentAddressed = false;
       };
     in {
       packages = forAllSystems (system:
@@ -70,7 +76,11 @@ under their locked package/version/flag filename are reused; pass `--refresh`
 to regenerate them deliberately. Bare package constraints in `cabal.project`
 are applied to every solver
 scope, including setup dependencies and build tools; explicitly scoped
-constraints such as `setup.foo` are preserved. Lock-backed components also
+constraints such as `setup.foo` are preserved. The lock holds only what the
+solver decided. Modules, options, and conditionals are read from the `.cabal`
+file during evaluation, so adding a module or changing a flag such as
+`ghc-options` needs no new solve; changing dependencies, components, or versions
+fails evaluation until `repent` runs again. Components also
 preserve Cabal C sources, include/header settings, compiler options, and native
 linker settings. See
 [Using `penanceProject`](docs/USING_PENANCE_PROJECT.md) and the

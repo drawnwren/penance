@@ -12,13 +12,11 @@ close, and the migration plan for getting from here to the Penance design.
 
 Current status: prototype, not production architecture.
 
-The checkout currently implements a Wasm-assisted evaluation path that reads a
-source tree, produces a `ProjectSkeleton`, and builds a root planner derivation
-that emits graph-plan JSON. This validates the basic shape of cheap Nix eval
-and graph planning, but it is still missing the architectural pieces that make
-Penance correct and useful at scale:
+The checkout lowers `penance.lock` and the project's `.cabal` files with a Wasm
+planner and builds real component derivations from the result. In place, or
+still needed at scale:
 
-- a schema-2 lock-driven unit builder for ordinary local components and the
+- a schema-3 lock-driven unit builder for ordinary local components and the
   StateVar external sdist fixture, including content-addressed split
   `iface`/`out` outputs for ordinary local units and per-unit external package
   DB slices; external resolution retains Cabal unit IDs, flags, edges, and
@@ -61,15 +59,13 @@ Every implementation change must preserve these rules.
 5. Dynamic derivations are used only where the graph is not known at lock time:
    the module DAG inside eligible local units. Hackage units and Backpack units
    remain unit-level derivations.
-   Component mode is input-addressed by default and enables CA derivations only
-   when the caller sets `contentAddressed = true`.
+   Haskell outputs are content-addressed in both modes.
 6. Devices see only input-addressed, realized store paths. CA derivations,
    dynamic derivations, and realisations are build-farm concerns.
 7. Planner output is deterministic: sorted maps, canonical JSON, no clocks,
    hostnames, or ambient environment.
 8. Experimental features have kill switches using the same lockfile:
-   `granularity = "module" | "unit"`,
-   `lowering = "wasm" | "nix"`, and
+   `granularity = "module" | "unit"` and
    `addressing = "ca" | "input"`.
 9. Secrets never enter derivations. Bundle signing is a CI/post-build operation.
 10. Haskell sources are minimal filesets. Large non-Haskell trees, including
@@ -81,14 +77,14 @@ Every implementation change must preserve these rules.
 
 `repent` is a Haskell CLI that invokes pinned `cabal-install` and links the
 `Cabal` library. It runs the Cabal solver at commit time, converts the resulting
-`plan.json`, and writes canonical schema-2 JSON to `penance.lock`. Every
+`plan.json`, and writes canonical schema-3 JSON to `penance.lock`. Every
 configured unit is retained by unit ID with its complete flags, dependency
 edges, and Backpack instantiation metadata.
 
 The lock contains, per target platform:
 
-- package name, version, component, flags, language, extensions, and source
-  pins
+- package name, version, flags, components, and source pins
+- the declared dependencies the solver saw, to detect a stale lock
 - stable Cabal-compatible unit IDs
 - direct build, exe, and setup dependencies as unit IDs
 - Backpack kind: `ordinary`, `indefinite`, or `instantiation`
@@ -97,18 +93,18 @@ The lock contains, per target platform:
 - per-target toolchain tuple, including GHC, LLVM, and CUDA metadata where
   applicable
 
-The lock layer fixes the largest current deficiency: the prototype lets Nix and
-the Wasm scanner inspect Cabal project files during evaluation. That was useful
-for bootstrapping, but it is not the final architecture.
+The lock does not repeat what a `.cabal` file says on its own: modules, options,
+and conditionals are read during evaluation. `repent` lowers each lock before
+writing it, with the same code evaluation uses.
 
 ### 2. Eval Layer
 
-Nix consumes `penance.lock` and lowers it to derivations in O(lock size).
-
-Primary lowering uses a committed `penance-lower.wasm` via `builtins.wasm`.
-Fallback lowering uses pure Nix `fromJSON` plus library functions. The two
-lowerers must produce the same attrset shape and are golden-tested against each
-other.
+`nix/planner.wasm` lowers the project through `builtins.wasm`, which is a hard
+requirement; there is no pure-Nix fallback. It parses each `.cabal` file with the
+Cabal library, resolves conditionals with the locked flags, platform, and
+compiler, and refuses a lock whose dependencies, components, or versions no
+longer match. It reads files through a Nix function, so nothing is built during
+evaluation. The result goes straight to the builders in `nix/lib.nix`.
 
 The flake surface should expose:
 
@@ -120,15 +116,18 @@ The flake surface should expose:
 - `lib.overlay`
 - `apps.<system>.{warp,msc,repent}`
 
-The current Haskell normalizer and `nix/planner.wasm` remain bootstrap
-artifacts until the lock-based lowerer exists. They should not grow into a
-second Cabal implementation.
+`Penance.Component` is the only interpretation of local packages; `repent` and
+the Wasm planner share it.
 
 The committed module is built with GHC's `wasm32-wasi` backend as an ordinary
 WASI command module. Determinate Nix detects its `wasi_snapshot_preview1`
 imports, passes the input value ID in `argv[1]`, runs `_start`, and receives the
 result through the `env.return_to_nix` host import. This evaluator path does not
 use a browser, reactor mode, or the JavaScript FFI.
+
+Nix rejects modules whose function table has more than 20,000 entries, and GHC
+gives almost every code block one. `nix/tools/split-wasm-table.pl` moves the
+excess behind a dispatcher function.
 
 ### 3. Build Layer
 
@@ -178,8 +177,7 @@ not decorations on packages.
 - The HLS workflow for indefinite units uses a generated projection based on
   default instantiations, while CI keeps the real indefinite typecheck honest.
 
-The prototype `signatures/` and `instantiations/` graph-plan outputs are a good
-shape check, but Cabal's `ElaboratedInstallPlan`, `OpenUnitId`, `ModuleSubst`,
+Cabal's `ElaboratedInstallPlan`, `OpenUnitId`, `ModuleSubst`,
 and `hashModuleSubst` are the source of truth for final unit IDs and
 substitutions.
 
@@ -213,36 +211,10 @@ binary-cache directory containing the union of host closures plus
 These tools are outside the current prototype and should be implemented only
 after the static unit builder path is working.
 
-## Current Prototype Contract
-
-Until the lock and real dynamic derivation layers land, the root planner
-derivation writes structured planning artifacts:
-
-- `project-skeleton.json`
-- `planner-input.json`
-- `graph-plan.json`
-- `drv-index.json`
-- `packages/package-graph.json`
-- `packages/<package>/package.drv.plan.json`
-- `components/component-graph.json`
-- per-component `*.drv.plan.json`
-- `modules/module-graph.json`
-- per-module `*.drv.plan.json`
-- `signatures/backpack-graph.json`
-- signature and instantiation `*.drv.plan.json`
-
-`checks.<system>.graph-plan-prototype` validates this contract with the
-Backpack multi-instantiation fixture. This check remains useful as a planning
-surface test, but it is not sufficient for the target architecture because it
-does not prove real derivation emission, content addressing, or rebuild cutoff.
-
 ## Deficiencies and Remediation
 
 | Deficiency | Consequence | Remedy | Exit criterion |
 |---|---|---|---|
-| Nix eval reads Cabal files and source manifests | Eval can become a partial Cabal implementation | Add `repent`; eval consumes only `penance.lock` | `allow-import-from-derivation=false` check passes and eval does not parse `.cabal` files |
-| No committed unit lock | Unit IDs and Backpack substitutions are provisional | Use Cabal `ElaboratedInstallPlan` and canonical JSON lock emission | Golden lock is byte-stable across machines |
-| Wasm planner is a scanner | Hackage/Cabal edge cases are under-modeled | Restrict Wasm to lock lowering; move Cabal semantics into lock tool | Wasm and Nix lowerers are golden-equal on lock fixtures |
 | Planner emits `*.drv.plan.json`, not `.drv` files | Builds cannot exercise dynamic derivations or cutoff | Implement `nix derivation add` emission and `builtins.outputOf` consumption | Probe chain builds from planner to child drv to assemble drv |
 | CA `iface`/`out` split is only proven for ordinary lock-backed local units | Hackage, Backpack, and module-granular paths can still rebuild more than necessary | Extend the split builder contract to the remaining unit classes | Body-only edits cut off downstream compiles across each supported unit class |
 | Module backend does not build modules | Incremental rebuild promise is untested | Add planner derivation, per-module drvs, and assemble drv | 30-module fixture rebuilds one module plus assemble on body edit |
@@ -258,7 +230,7 @@ does not prove real derivation emission, content addressing, or rebuild cutoff.
    CA interface cutoff, remote builders, and planner determinism.
 2. M1: implement `repent` for ordinary units, including `--check`,
    canonical lock output, source pins, and golden tests.
-3. M2: implement pure Nix lowering, static unit builder, `dbIface`/`dbFull`,
+3. M2: implement Wasm lowering, static unit builder, `dbIface`/`dbFull`,
    initial dev shell, and the input-addressed kill-switch baseline.
 4. M3: enable content addressing, harden `.hi` determinism, verify Cachix or
    implement cache-anchor fallback.
@@ -302,12 +274,8 @@ dynamic derivations, recursive-nix, or Wasm.
 Eval-time Wasm artifacts must be committed. Building the Wasm blob during the
 same evaluation would reintroduce IFD in disguise.
 
-The current bootstrap artifact is `nix/planner.wasm`. It should eventually be
-replaced or supplemented by the lock lowerer artifact, but the rule stays the
-same: build the Wasm artifact out of band, commit it, and make evaluation read
-that file directly.
-
-For the current prototype artifact:
+The artifact is `nix/planner.wasm`. Build it out of band, commit it, and let
+evaluation read that file directly:
 
 ```sh
 nix build .#ghcWasmPlanner -o result-ghc-wasm-planner
@@ -320,7 +288,7 @@ chmod 0555 nix/planner.wasm
 
 The existing checks remain:
 
-- `checks.<system>.graph-plan-prototype`
+- `checks.<system>.lowerer-wasm-provenance`
 - `checks.<system>.bench-surface-parity`
 - `checks.<system>.nix-format`
 - `checks.<system>.haskell-nix-baseline-static`

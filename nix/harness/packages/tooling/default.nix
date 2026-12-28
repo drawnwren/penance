@@ -4,6 +4,7 @@
   cSourcesSrc,
   ghcWasm,
   hpkgs,
+  toolHpkgs,
   lockExternalSrc,
   localThDependencySrc,
   multiInstanceExternalSrc,
@@ -15,13 +16,13 @@
   ...
 }:
 let
-  plannerBin = hpkgs.mkDerivation {
+  plannerBin = toolHpkgs.mkDerivation {
     pname = "penance-planner";
     version = "0.1.0.0";
     src = ../../../../planner-bin;
     isLibrary = true;
     isExecutable = true;
-    libraryHaskellDepends = with hpkgs; [
+    libraryHaskellDepends = with toolHpkgs; [
       base
       Cabal
       bytestring
@@ -29,8 +30,9 @@ let
       directory
       filepath
       process
+      transformers
     ];
-    executableHaskellDepends = with hpkgs; [
+    executableHaskellDepends = with toolHpkgs; [
       async
       base
       Cabal
@@ -41,7 +43,7 @@ let
       process
       time
     ];
-    testHaskellDepends = with hpkgs; [
+    testHaskellDepends = with toolHpkgs; [
       base
       Cabal
       containers
@@ -49,13 +51,12 @@ let
       filepath
       tasty
       tasty-hunit
-      tasty-quickcheck
     ];
     postInstall = ''
       mkdir -p "$out/share/penance-tests"
       cp dist/test/*.log "$out/share/penance-tests/"
     '';
-    mainProgram = "penance-planner";
+    mainProgram = "repent";
   };
   repentTool = pkgs.writeShellApplication {
     name = "repent";
@@ -86,23 +87,12 @@ let
         mdbook-mermaid install "$book_root"
         mdbook build "$book_root" --dest-dir "$out"
       '';
-  plannerNormalizerNative =
-    pkgs.runCommand "penance-planner-normalizer-native-0.1.0"
-      {
-        meta = {
-          mainProgram = "normalize-project";
-        };
-      }
-      ''
-        mkdir -p "$out/bin"
-        ln -s ${plannerBin}/bin/normalize-project "$out/bin/normalize-project"
-        "$out/bin/normalize-project" --self-test
-      '';
   ghcWasmPlanner =
     pkgs.runCommand "penance-planner-ghc-wasm-0.1.0"
       {
         nativeBuildInputs = [
           ghcWasm.packages.${system}.all_9_10
+          pkgs.perl
         ];
       }
       ''
@@ -116,59 +106,76 @@ let
           -optl-Wl,--allow-undefined \
           -o build/planner.wasm \
           ${../../../../planner-bin/src/WasmBuiltinMain.hs}
-        wasm-opt -Oz build/planner.wasm -o "$out/planner.wasm"
+        wasm-opt -Oz build/planner.wasm -o build/optimized.wasm
+        # Nix allows 20,000 function-table entries; the Cabal parser needs more.
+        wasm-tools print build/optimized.wasm > build/optimized.wat
+        perl ${../../../tools/split-wasm-table.pl} < build/optimized.wat > build/split.wat
+        wasm-tools parse build/split.wat -o "$out/planner.wasm"
+        wasm-tools validate "$out/planner.wasm"
       '';
+  # GHC changes its interface format between series and reads only its own, so
+  # there is one canonicalizer per supported series.
+  ifaceCanonicalizerWasm = {
+    "9.12" = ../../../iface-canonicalizer-9.12.wasm;
+    "9.14" = ../../../iface-canonicalizer-9.14.wasm;
+  };
   ghcWasmIfaceCanonicalizerBuilt =
-    pkgs.runCommand "penance-iface-canonicalizer-ghc-wasm-built-0.1.0"
-      {
-        nativeBuildInputs = [
-          ghcWasm.packages.${system}.all_9_10
-        ];
-        meta = {
-          mainProgram = "penance-iface-canon";
-        };
-      }
-      ''
-                    mkdir -p build "$out/bin" "$out/libexec"
-                    wasm32-wasi-ghc \
-                      -O2 \
-                      -Wall \
-                      -package ghc \
-                      -odir build \
-                      -hidir build \
-                      -o build/penance-iface-canon.wasm \
-                      ${../../../../planner-bin/src/IfaceCanonMain.hs}
-                    wasm-opt -Oz build/penance-iface-canon.wasm -o "$out/libexec/penance-iface-canon.wasm"
-                    cat > "$out/bin/penance-iface-canon" <<EOF
-        #!${pkgs.runtimeShell}
-        if [ -n "''${TMPDIR:-}" ]; then
-          export HOME="\$TMPDIR"
-          export XDG_CACHE_HOME="\$TMPDIR/.cache"
+    pkgs.runCommand "penance-iface-canonicalizer-ghc-wasm-built-0.1.0" { }
+      (
+        pkgs.lib.concatMapStrings (
+          series:
+          let
+            toolchain = ghcWasm.packages.${system}."all_${pkgs.lib.replaceStrings [ "." ] [ "_" ] series}";
+          in
+          ''
+            mkdir -p build-${series} "$out"
+            (
+              export PATH="${toolchain}/bin:$PATH"
+              wasm32-wasi-ghc \
+                -O2 \
+                -Wall \
+                -package ghc \
+                -package directory \
+                -odir build-${series} \
+                -hidir build-${series} \
+                -o build-${series}/penance-iface-canon.wasm \
+                ${../../../../planner-bin/src/IfaceCanonMain.hs}
+              wasm-opt -Oz build-${series}/penance-iface-canon.wasm -o "$out/iface-canonicalizer-${series}.wasm"
+            )
+          ''
+        ) (builtins.attrNames ifaceCanonicalizerWasm)
+      );
+  ghcWasmIfaceCanonicalizer = pkgs.writeShellApplication {
+    name = "penance-iface-canon";
+    text = ''
+      version=
+      previous=
+      for argument in "$@"; do
+        if [ "$previous" = --expect-version ]; then
+          version="$argument"
         fi
-        exec ${pkgs.wasmtime}/bin/wasmtime run --dir / "$out/libexec/penance-iface-canon.wasm" "\$@"
-        EOF
-                    chmod 0555 "$out/bin/penance-iface-canon"
-      '';
-  ghcWasmIfaceCanonicalizer =
-    pkgs.runCommand "penance-iface-canonicalizer-ghc-wasm-0.1.0"
-      {
-        meta = {
-          mainProgram = "penance-iface-canon";
-        };
-      }
-      ''
-                    mkdir -p "$out/bin" "$out/libexec"
-                    cp ${../../../iface-canonicalizer.wasm} "$out/libexec/penance-iface-canon.wasm"
-                    cat > "$out/bin/penance-iface-canon" <<EOF
-        #!${pkgs.runtimeShell}
-        if [ -n "''${TMPDIR:-}" ]; then
-          export HOME="\$TMPDIR"
-          export XDG_CACHE_HOME="\$TMPDIR/.cache"
-        fi
-        exec ${pkgs.wasmtime}/bin/wasmtime run --dir / "$out/libexec/penance-iface-canon.wasm" "\$@"
-        EOF
-                    chmod 0555 "$out/bin/penance-iface-canon"
-      '';
+        previous="$argument"
+      done
+      case "$version" in
+    ''
+    + pkgs.lib.concatStrings (
+      pkgs.lib.mapAttrsToList (series: wasm: ''
+        ${pkgs.lib.replaceStrings [ "." ] [ "" ] series}[0-9]*) wasm=${wasm} ;;
+      '') ifaceCanonicalizerWasm
+    )
+    + ''
+        *)
+          echo "penance-iface-canon: no canonicalizer for GHC interface version '$version'; supported GHC series: ${pkgs.lib.concatStringsSep ", " (builtins.attrNames ifaceCanonicalizerWasm)}" >&2
+          exit 1
+          ;;
+      esac
+      if [ -n "''${TMPDIR:-}" ]; then
+        export HOME="$TMPDIR"
+        export XDG_CACHE_HOME="$TMPDIR/.cache"
+      fi
+      exec ${pkgs.wasmtime}/bin/wasmtime run --dir / "$wasm" "$@"
+    '';
+  };
   penanceIfaceCanonicalizerProof =
     pkgs.runCommand "penance-iface-canonicalizer-proof"
       {
@@ -307,13 +314,41 @@ let
         }
 
         prove_version ${hpkgs.ghc}/bin/ghc
-        prove_version ${benchHpkgs.ghc}/bin/ghc
+        prove_version ${pkgs.haskell.compiler.ghc9141}/bin/ghc
 
         mkdir -p "$out"
         printf '%s\n' \
           'GHC-Wasm canonicalizer proof passed for every configured native GHC.' \
           > "$out/proof.txt"
       '';
+  # Compiles the same modules one at a time and in parallel with the flags the
+  # builders use, and requires every interface and object file to be identical.
+  penanceParallelDeterminismProof = pkgs.runCommand "penance-parallel-determinism-proof" { } ''
+    cp -R ${../../../../tests/fixtures/parallel-determinism} source
+    cd source
+    compile() {
+      mkdir ../build
+      (
+        NIX_BUILD_CORES="$2"
+        shift 2
+        "$ghc" --make -no-link ${penanceLib.parallelMakeFlags} \
+          "$@" -this-unit-id proof -dynamic-too -outputdir ../build ./*.hs
+      )
+      mv ../build "../$1"
+    }
+    for ghc in ${pkgs.haskell.compiler.ghc9123}/bin/ghc ${pkgs.haskell.compiler.ghc9141}/bin/ghc; do
+      version="$("$ghc" --numeric-version)"
+      for level in 0 1; do
+        compile "serial-$version-$level" 1 "-O$level"
+        for run in 1 2 3; do
+          compile "parallel-$version-$level-$run" 4 "-O$level"
+          diff -r "../serial-$version-$level" "../parallel-$version-$level-$run"
+        done
+      done
+    done
+    mkdir -p "$out"
+    echo 'Parallel and serial compiles are identical.' > "$out/proof.txt"
+  '';
   penanceLib = import ../../../lib.nix {
     inherit pkgs;
     inherit (pkgs) lib;
@@ -325,96 +360,57 @@ let
   loweredLockFixtures = builtins.fromJSON (
     builtins.readFile ../../../../tests/fixtures/lowered-locks.json
   );
-  lowererFixture =
-    name: lockPath:
-    let
-      lock = builtins.fromJSON (builtins.readFile lockPath);
-      pureNix = penanceLib.lowerLock lock;
-      expected = loweredLockFixtures.${name};
-    in
-    {
-      inherit expected pureNix;
-      equal = builtins.deepSeq pureNix (builtins.deepSeq expected (pureNix == expected));
+  # Reads the project's `.cabal` files and sources with the committed Wasm.
+  loweredProject =
+    src:
+    penanceLib.lowerProject {
+      inherit src;
+      lockText = builtins.readFile (src + "/penance.lock");
     };
-  lowererWasmFixture =
-    name: lockPath:
-    let
-      lock = builtins.fromJSON (builtins.readFile lockPath);
-      wasm = builtins.fromJSON (
-        builtins.wasm
-          {
-            path = ../../../planner.wasm;
-          }
-          (
-            builtins.toJSON {
-              operation = "lower-lock";
-              inherit lock;
-            }
-          )
+  lowererFixtures = {
+    c-sources = cSourcesSrc;
+    simple-lib = simpleLibSrc;
+    lock-external = lockExternalSrc;
+    penance-bench = benchSrc;
+    local-th-dependency = localThDependencySrc;
+    multi-instance-external = multiInstanceExternalSrc;
+  };
+  # A stale lock must be refused, not lowered.
+  staleLockResult = builtins.tryEval (
+    builtins.deepSeq (penanceLib.lowerProject {
+      src = simpleLibSrc;
+      lockText = builtins.toJSON (
+        simpleLibLock
+        // {
+          packages = map (package: package // { version = "999"; }) simpleLibLock.packages;
+        }
       );
-      expected = loweredLockFixtures.${name};
-    in
-    {
-      inherit expected wasm;
-      equal = builtins.deepSeq wasm (builtins.deepSeq expected (wasm == expected));
-    };
-  lowererFixtures = [
-    (lowererFixture "c-sources" (cSourcesSrc + "/penance.lock"))
-    (lowererFixture "simple-lib" (simpleLibSrc + "/penance.lock"))
-    (lowererFixture "lock-external" (lockExternalSrc + "/penance.lock"))
-    (lowererFixture "penance-bench" (benchSrc + "/penance.lock"))
-    (lowererFixture "local-th-dependency" (localThDependencySrc + "/penance.lock"))
-    (lowererFixture "multi-instance-external" (multiInstanceExternalSrc + "/penance.lock"))
-  ];
-  lowererWasmFixtures = [
-    (lowererWasmFixture "c-sources" (cSourcesSrc + "/penance.lock"))
-    (lowererWasmFixture "simple-lib" (simpleLibSrc + "/penance.lock"))
-    (lowererWasmFixture "lock-external" (lockExternalSrc + "/penance.lock"))
-    (lowererWasmFixture "penance-bench" (benchSrc + "/penance.lock"))
-    (lowererWasmFixture "local-th-dependency" (localThDependencySrc + "/penance.lock"))
-    (lowererWasmFixture "multi-instance-external" (multiInstanceExternalSrc + "/penance.lock"))
-  ];
-  penanceLowererEquality =
-    assert pkgs.lib.all (fixture: fixture.equal) lowererFixtures;
-    assert pkgs.lib.all (
-      fixture: fixture.pureNix != (fixture.expected // { compiler = "negative-control"; })
-    ) lowererFixtures;
-    pkgs.writeText "penance-lowerer-equality.json" (
-      builtins.toJSON {
-        schema = "penance/lowerer-equality/1";
-        fixtures = [
-          "c-sources"
-          "simple-lib"
-          "lock-external"
-          "penance-bench"
-          "local-th-dependency"
-          "multi-instance-external"
-        ];
-        result = "equal";
-        negativeControl = "different";
-      }
-    );
+    }) true
+  );
   penanceLowererWasmProvenance =
-    assert pkgs.lib.all (fixture: fixture.equal) lowererWasmFixtures;
+    assert pkgs.lib.all (name: loweredProject lowererFixtures.${name} == loweredLockFixtures.${name}) (
+      builtins.attrNames lowererFixtures
+    );
+    assert !staleLockResult.success;
     pkgs.writeText "penance-lowerer-wasm-provenance.json" (
       builtins.toJSON {
-        schema = "penance/lowerer-wasm-provenance/1";
-        fixtures = [
-          "c-sources"
-          "simple-lib"
-          "lock-external"
-          "penance-bench"
-          "local-th-dependency"
-          "multi-instance-external"
-        ];
+        schema = "penance/lowerer-wasm-provenance/2";
+        fixtures = builtins.attrNames lowererFixtures;
         result = "equal";
+        negativeControl = "stale lock rejected";
       }
     );
-  lockExternalRaw = builtins.fromJSON (builtins.readFile (lockExternalSrc + "/penance.lock"));
-  simpleLibRaw = builtins.fromJSON (builtins.readFile (simpleLibSrc + "/penance.lock"));
+  # Synthetic units are injected after lowering; only solver data is in a lock.
+  lockExternalLowered = loweredProject lockExternalSrc;
+  simpleLibLowered = loweredProject simpleLibSrc;
+  simpleLibLock = builtins.fromJSON (builtins.readFile (simpleLibSrc + "/penance.lock"));
   stateVarTemplate = pkgs.lib.findFirst (
     unit: unit.source == "hackage" && unit.name == "StateVar"
-  ) (throw "cache-isolation fixture needs StateVar") lockExternalRaw.externalUnits;
+  ) (throw "cache-isolation fixture needs StateVar") lockExternalLowered.externalUnits;
+  lockExternalBaseId =
+    (pkgs.lib.findFirst (
+      unit: unit.name == "base"
+    ) (throw "lock-external needs base") lockExternalLowered.externalUnits).unitId;
   stateVarA = stateVarTemplate // {
     unitId = "StateVar-1.2.2-cache-a";
     flagHash = "aaaaaaaaaaaa";
@@ -438,16 +434,18 @@ let
       componentQualifiedStateVarBackend.unitId
     ];
   };
-  cacheIsolationComponent = builtins.head (builtins.head simpleLibRaw.packages).components;
-  cacheIsolationLock = simpleLibRaw // {
-    inherit (lockExternalRaw) compiler indexState;
-    externalUnits = builtins.filter (unit: unit.source != "hackage") lockExternalRaw.externalUnits ++ [
-      stateVarA
-      stateVarB
-    ];
+  cacheIsolationComponent = builtins.head (builtins.head simpleLibLowered.packages).components;
+  cacheIsolationLock = simpleLibLowered // {
+    inherit (lockExternalLowered) compiler indexState;
+    externalUnits =
+      builtins.filter (unit: unit.source != "hackage") lockExternalLowered.externalUnits
+      ++ [
+        stateVarA
+        stateVarB
+      ];
     packages = [
       (
-        (builtins.head simpleLibRaw.packages)
+        (builtins.head simpleLibLowered.packages)
         // {
           components = [
             (
@@ -455,7 +453,7 @@ let
               // {
                 unitId = "simple-lib-cache-a";
                 externalDepends = [
-                  "base-4.20.1.0-79d1"
+                  lockExternalBaseId
                   stateVarA.unitId
                 ];
               }
@@ -466,7 +464,7 @@ let
                 name = "lib:secondary";
                 unitId = "simple-lib-cache-b";
                 externalDepends = [
-                  "base-4.20.1.0-79d1"
+                  lockExternalBaseId
                   stateVarB.unitId
                 ];
               }
@@ -487,7 +485,6 @@ let
   cacheIsolationProject =
     lockOverride:
     penanceLib.penanceProject {
-      contentAddressed = true;
       src = simpleLibSrc;
       hackageNix = ../../../penance-hackage;
       mode = "component";
@@ -501,7 +498,7 @@ let
     mutateExternalFlagHash stateVarB.unitId "dddddddddddd" cacheIsolationLock
   );
   componentDrvPath = project: component: project.packages.simple-lib.components.${component}.drvPath;
-  danglingLock = cacheIsolationLock // {
+  danglingLock = simpleLibLock // {
     packages = map (
       package:
       package
@@ -514,19 +511,26 @@ let
             component
         ) package.components;
       }
-    ) cacheIsolationLock.packages;
+    ) simpleLibLock.packages;
   };
-  danglingLowerResult = builtins.tryEval (builtins.deepSeq (penanceLib.lowerLock danglingLock) true);
-  componentQualifiedDependencyLock = simpleLibRaw // {
-    inherit (lockExternalRaw) compiler indexState;
-    externalUnits = builtins.filter (unit: unit.source != "hackage") lockExternalRaw.externalUnits ++ [
-      componentQualifiedStateVarFrontend
-      componentQualifiedStateVarBackend
-      componentQualifiedStateVarMain
-    ];
+  danglingLowerResult = builtins.tryEval (
+    builtins.deepSeq (penanceLib.lowerProject {
+      src = simpleLibSrc;
+      lockText = builtins.toJSON danglingLock;
+    }) true
+  );
+  componentQualifiedDependencyLock = simpleLibLowered // {
+    inherit (lockExternalLowered) compiler indexState;
+    externalUnits =
+      builtins.filter (unit: unit.source != "hackage") lockExternalLowered.externalUnits
+      ++ [
+        componentQualifiedStateVarFrontend
+        componentQualifiedStateVarBackend
+        componentQualifiedStateVarMain
+      ];
     packages = [
       (
-        (builtins.head simpleLibRaw.packages)
+        (builtins.head simpleLibLowered.packages)
         // {
           components = map (
             component:
@@ -535,13 +539,13 @@ let
               externalDepends =
                 if component.name == "lib" then
                   [
-                    "base-4.20.1.0-79d1"
+                    lockExternalBaseId
                     componentQualifiedStateVarMain.unitId
                   ]
                 else
                   component.externalDepends;
             }
-          ) (builtins.head simpleLibRaw.packages).components;
+          ) (builtins.head simpleLibLowered.packages).components;
         }
       )
     ];
@@ -586,18 +590,14 @@ in
     plannerBin
     repentTool
     penanceDocs
-    plannerNormalizerNative
     ghcWasmPlanner
     ghcWasmIfaceCanonicalizerBuilt
     ghcWasmIfaceCanonicalizer
     penanceIfaceCanonicalizerProof
+    penanceParallelDeterminismProof
     penanceLib
     loweredLockFixtures
-    lowererFixture
-    lowererWasmFixture
-    lowererFixtures
-    lowererWasmFixtures
-    penanceLowererEquality
+    loweredProject
     penanceLowererWasmProvenance
     penanceComponentQualifiedDependencies
     penanceUnitCacheIsolation

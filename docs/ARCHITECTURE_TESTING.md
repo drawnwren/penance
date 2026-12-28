@@ -35,10 +35,9 @@ gaps instead of making the aggregate benchmark fail. The rebuild pass also
 allows haskell.nix-only `--rebuild` nondeterminism while continuing to fail any
 penance measurement failure.
 
-For comparison suites, the total runner uses `--repeat 3` and
-`--require-penance-faster`. The architecture runner then prints section-total
-medians and fails if an implemented section is not faster on penance than on
-haskell.nix.
+The matrix suites do not gate speed; the workflow benchmark in
+`docs/BENCHMARKS.md` does. Rows answered from the store are marked `(cached)` and
+get no winner.
 
 ```sh
 nix run .#bench-architecture-phases
@@ -69,8 +68,8 @@ Results are written under:
 ```
 
 Use `--dry-run` only for quick smoke checks. Architecture comparisons should use
-the default real build mode. Use `--rebuild` when you want local rebuild timing
-instead of ordinary realization/substitution timing.
+the default real build mode. `--rebuild` rebuilds only the top-level derivation of
+each target and checks that it reproduces; it is not a rebuild time.
 
 Useful examples:
 
@@ -78,7 +77,6 @@ Useful examples:
 nix run .#bench-architecture-phases -- --list
 nix run .#bench-architecture-phases -- --phase M2-static-unit-bench
 nix run .#bench-architecture-phases -- --repeat 3 --keep-going
-nix run .#bench-architecture-phases -- --repeat 3 --require-penance-faster
 nix run .#bench-architecture-phases -- --rebuild --phase M4-module-granularity
 ```
 
@@ -99,18 +97,17 @@ workflows. Stack translation is documented out of scope in
 
 Every baseline row is a `comparison` row, and the `haskell-nix-baseline-static`
 check enforces that; a parity gap that reopens must be recorded in the
-functionality-gap matrix instead. The total benchmark gates the comparison rows
-with `--repeat 3 --require-penance-faster`.
+functionality-gap matrix instead.
 
-Current comparison rows are intentionally narrow about what they measure. The
-Stackage row parses StateVar's version from the pinned `lts-24.41` snapshot and
-checks the built package against that resolution. The shell row uses the same
-composed package DB as `devShells.<system>.default` and proves `cabal build all`
-does not build external dependencies. The cross-project row shares the raw
-cross-GHC between penance and haskell.nix, so it measures raw invocation versus
-`projectCross`/Setup machinery rather than a second compiler bootstrap. The
-materialization/cache row compares a lock-hash/root-drv cache manifest with a
-haskell.nix project whose `plan-nix` is supplied through `materialized`.
+Both sides of a comparison row do the same work through each tool's public
+interface, at the same optimization level. The Hackage and Stackage rows build
+the StateVar library without documentation; evaluation fails if the locked
+version differs from the pinned `nightly-2026-03-27` snapshot. The shell row runs `cabal
+build all` inside each development shell with no package repositories. The
+cross row shares one cross GHC, so it measures the project machinery and not a
+compiler bootstrap. The materialization row evaluates from a committed plan
+(`penance.lock`, or `tests/bench/vs-haskell-nix/materialized`) to the program
+derivation. Both sides use GHC 9.12.3.
 
 ## Architecture Functionality Gaps
 
@@ -123,15 +120,12 @@ remaining M0 primitive probes, deeper M1 lock fixtures, M2 cutoff and dev-shell
 projection gates, M3 cache behavior, M4 module-cutoff and
 hs-boot/Template-Haskell checks, M5 Backpack rebuild behavior, M6 cross lanes,
 M7 VM/deploy behavior, C9 operational lanes, timing thresholds, and corpus
-coverage. `M4-dynamic-derivation-emission` is now a comparison row that builds
-`penanceDyndrvEmissionProof` and records the emitted dynamic derivation
-convergence proof. `M4-module-cutoff-30` is now a comparison row that builds
-the committed thirty-module dyndrv fixture against a haskell.nix build of the
-same executable; its exact rebuild cutoff behavior is enforced by the rebuild
-scenario rows. `M4-hs-boot-th-classification` is now a comparison row: its
-penance target proves hs-boot ordering and Template Haskell `dbFull`
-classification on a committed fixture, while rebuild-scenarios enforces the
-dependency body-edit cutoff for the splice module.
+coverage. `M4-module-cutoff-30` and
+`M4-hs-boot-th-classification` compare programs built with `mode = "module"`
+against haskell.nix. `M4-dynamic-derivation-emission`, `M4-hs-boot-th-proof` and
+`M4-granularity-equivalence` are `proof` rows: haskell.nix has no per-module
+derivations to compare with. Exact rebuild cutoffs are enforced by the rebuild
+scenario rows.
 
 The total benchmark runs this matrix too, so `nix run .#bench` remains the full
 entrypoint. Direct runs still fail while any required rows remain
@@ -197,9 +191,9 @@ output, and confirms both intentionally corrupt child JSON and a corrupted
 | M1 lock | `comparison` | `repentBenchPlan` | `haskellNixBenchPlan` | one checked benchmark lock solve versus one haskell.nix generated plan output; the multi-case lock proof remains `checks.repent-lock-proof` |
 | M2 static simple | `comparison` | `penanceSimpleLibViaLock` | `haskellNixSimpleLib` | lock-built `simple-lib` component from `penanceProject`, with GHC-Wasm-canonicalized `iface`, real object/archive `out`, and composed package DB outputs |
 | M2 static bench | `comparison` | `penanceBenchViaLock` | `haskellNixBenchExe` | lock-built benchmark executable from `penanceProject`, compiling against `dbIface`, linking against `dbFull`, and smoke-testing generated output |
-| M4 module bench | `comparison` | `penanceBenchDyndrv` | `haskellNixBenchExe` | content-addressed recursive-Nix planner emitting per-module dynamic derivations plus final assembly; exact rebuild cutoff is enforced by M4 rebuild-scenarios rows |
-| M5 Backpack | `comparison` | `penanceBackpackReal` | `haskellNixBackpackExe` | real Backpack build with two concrete instantiations |
-| M6 cross | `comparison` | `penanceHaskellAarch64LinuxReal` | `haskellNixProjectCrossAarch64` | the same Haskell executable compiled for aarch64-linux with the same cross GHC: direct compiler invocation versus haskell.nix `projectCross` and Cabal Setup machinery |
+| M4 module bench | `comparison` | `penanceBenchDyndrv` | `haskellNixBenchExe` | `penanceProject` with `mode = "module"`: a recursive-Nix planner emitting per-module derivations plus final assembly; exact rebuild cutoff is enforced by M4 rebuild-scenarios rows |
+| M5 Backpack | `comparison` | `penanceBackpackReal` | `haskellNixBackpackExe` | `list-user` from the Backpack fixture: indefinite library, implementation, instantiation, program |
+| M6 cross | `comparison` | `penanceHaskellAarch64LinuxReal` | `haskellNixProjectCrossAarch64` | the same Haskell executable compiled for aarch64-linux with the same cross GHC: `penanceProject` with `compilerPackages` versus haskell.nix `projectCross` |
 | M7 MSC | `comparison` | `penanceMscBundle` | `haskellNixMscBundle` | closureInfo-backed bundle artifacts and closure manifests |
 | M7 warp | `comparison` | `penanceWarpLoop` | `haskellNixWarpBaseline` | device-cache closure manifest plus managed-service hot-swap symlink |
 
@@ -232,7 +226,12 @@ M2 static unit cutoff:
 - `penanceIfaceCanonicalizerProof` asserts deterministic output, body-edit
   convergence, API-edit divergence, primed and unsigned export preservation,
   dependency-key propagation and ordering, native consumer compilation, and
-  wrong-version rejection for producer GHC 9.10.2 and 9.10.3 interfaces
+  wrong-version rejection for GHC 9.12.3 and 9.14.1 interfaces;
+  GHC reads only its own series' interface format, so there is one committed
+  Wasm canonicalizer per series
+- `penanceParallelDeterminismProof` compiles modules with generated top-level
+  names at `-O0` and `-O1`, one at a time and then three times on four cores with
+  the flags the builders use, and requires identical interfaces and objects
 - composed `dbIface` and `dbFull` package DB derivations drive executable
   compile and link steps separately
 - dynamic-probes records a no-op build, an implementation-body edit that
@@ -258,7 +257,7 @@ M1 lock:
 
 M2 static unit builder:
 
-- pure Nix lowerer fixtures
+- Wasm lowerer fixtures and a stale-lock negative control
 - no-IFD eval proof for the lock-built benchmark executable, simple library,
   and StateVar external fixture
 - unit builder for Hackage and local units

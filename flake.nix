@@ -34,7 +34,7 @@
       # Single source for the benchmark package-set pins. The packages-section
       # proofs and the `nix run .#bench` env defaults both read these; the
       # committed snapshot fixture is named after the resolver.
-      stackageResolver = "lts-24.41";
+      stackageResolver = "nightly-2026-03-27";
       hackageStateVarVersion = "1.2.2";
     in
     {

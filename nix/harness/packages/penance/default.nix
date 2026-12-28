@@ -15,63 +15,35 @@
   hpkgs,
   lockExternalSrc,
   localThDependencySrc,
+  loweredProject,
   multiInstanceExternalSrc,
   penanceLib,
-  penanceStateVarHackageGhc,
-  penanceStateVarStackageGhc,
   pkgs,
   plannerBin,
   simpleLibSrc,
   stackageResolver,
   stackageStateVarSnapshot,
   stackageStateVarSnapshotHash,
-  stackageStateVarSnapshotUrl,
   stackageStateVarVersion,
   stripBin,
   writeMetadataJson,
   ...
 }:
 let
-  penanceProject = args: penanceLib.penanceProject ({ contentAddressed = true; } // args);
+  inherit (penanceLib) penanceProject;
   penanceBenchShellGhc = penanceBenchDevShell.passthru.penanceGhc;
-  simpleLibComponent =
-    (penanceProject {
-      src = ../../../../tests/fixtures/simple-lib;
-      compiler = "ghc-9.10.2";
-      index-state = "2026-04-01T00:00:00Z";
-      mode = "component";
-    }).drvGraph;
-  backpackSignaturesModule =
-    (penanceProject {
-      src = ../../../../tests/fixtures/backpack-signatures;
-      compiler = "ghc-9.10.2";
-      index-state = "2026-04-01T00:00:00Z";
-      mode = "module";
-    }).drvGraph;
-  backpackMultiInstanceModule =
-    (penanceProject {
-      src = ../../../../tests/fixtures/backpack-multi-instance;
-      compiler = "ghc-9.10.2";
-      index-state = "2026-04-01T00:00:00Z";
-      mode = "module";
-    }).drvGraph;
-  penanceBenchComponent =
-    (penanceProject {
-      src = benchSrc;
-      compiler = "ghc-9.10.3";
-      index-state = "2026-02-01T00:00:00Z";
-      mode = "component";
-    }).drvGraph;
+  # Real program builds in both modes, for the haskell.nix comparison.
+  penanceBenchComponent = penanceBenchViaLock;
   penanceBenchModule =
     (penanceProject {
       src = benchSrc;
-      compiler = "ghc-9.10.3";
+      compiler = "ghc-9.12.3";
       index-state = "2026-02-01T00:00:00Z";
       mode = "module";
-    }).drvGraph;
+    }).packages."penance-bench".components."exe:penance-bench";
   penanceBenchLockProject = penanceProject {
     src = benchSrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-02-01T00:00:00Z";
     mode = "component";
   };
@@ -84,25 +56,25 @@ let
   penanceBenchBenchmarkViaLock =
     penanceBenchLockProject.packages."penance-bench".components."bench:penance-bench-benchmark";
   penanceBenchDevShell = penanceBenchLockProject.devShells.default;
-  penanceBenchO0LockProject = penanceProject {
+  penanceBenchO1LockProject = penanceProject {
     src = benchSrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-02-01T00:00:00Z";
     mode = "component";
-    ghcOptions = [ "-O0" ];
+    ghcOptions = [ "-O1" ];
   };
-  penanceBenchO0ViaLock =
-    penanceBenchO0LockProject.packages."penance-bench".components."exe:penance-bench";
+  penanceBenchO1ViaLock =
+    penanceBenchO1LockProject.packages."penance-bench".components."exe:penance-bench";
   penanceSimpleLibLockProject = penanceProject {
     src = simpleLibSrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-04-01T00:00:00Z";
     mode = "component";
   };
   penanceSimpleLibViaLock = penanceSimpleLibLockProject.packages."simple-lib".components.lib;
   cSourcesProject = penanceProject {
     src = cSourcesSrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-04-01T00:00:00Z";
     mode = "component";
   };
@@ -116,8 +88,10 @@ let
   dependencyRuntimeInput = pkgs.writeShellScriptBin "penance-runtime-probe" ''
     printf 'runtime-probe\n'
   '';
-  cSourcesRawLock = builtins.fromJSON (builtins.readFile (cSourcesSrc + "/penance.lock"));
-  cSourcesDependencyLock = cSourcesRawLock // {
+  # Overrides of build options apply to the lowered project; the lock only holds
+  # what the solver decided.
+  cSourcesLowered = loweredProject cSourcesSrc;
+  cSourcesDependencyLock = cSourcesLowered // {
     packages = map (
       package:
       package
@@ -133,15 +107,14 @@ let
             component
         ) package.components;
       }
-    ) cSourcesRawLock.packages;
+    ) cSourcesLowered.packages;
   };
   dependencyInputsProject = penanceProject {
     src = cSourcesSrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-04-01T00:00:00Z";
     mode = "component";
     lockOverride = cSourcesDependencyLock;
-    contentAddressed = false;
     buildInputs = [ dependencyBuildInput ];
     nativeBuildInputs = [ dependencyNativeBuildInput ];
     runtimeInputs = [ dependencyRuntimeInput ];
@@ -186,7 +159,7 @@ let
   penanceLockExternalProject = penanceProject {
     src = lockExternalSrc;
     hackageNix = ../../../penance-hackage;
-    compiler = "ghc-9.10.3";
+    compiler = "ghc-9.12.3";
     index-state = "2026-02-01T00:00:00Z";
     mode = "component";
   };
@@ -194,14 +167,14 @@ let
     penanceLockExternalProject.packages."lock-external".components."exe:lock-external";
   localThDependencyProject = penanceProject {
     src = localThDependencySrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-04-01T00:00:00Z";
     mode = "component";
   };
   localThConsumer =
     localThDependencyProject.packages."local-th-consumer".components."exe:local-th-consumer";
-  localThLock = builtins.fromJSON (builtins.readFile (localThDependencySrc + "/penance.lock"));
-  localThInterfaceLock = localThLock // {
+  localThLowered = loweredProject localThDependencySrc;
+  localThInterfaceLock = localThLowered // {
     packages = map (
       package:
       if package.name == "local-th-consumer" then
@@ -217,11 +190,11 @@ let
         }
       else
         package
-    ) localThLock.packages;
+    ) localThLowered.packages;
   };
   localThInterfaceProject = penanceProject {
     src = localThDependencySrc;
-    compiler = "ghc-9.10.2";
+    compiler = "ghc-9.12.3";
     index-state = "2026-04-01T00:00:00Z";
     mode = "component";
     lockOverride = localThInterfaceLock;
@@ -271,7 +244,10 @@ let
     ) multiInstanceRawLock.packages;
   };
   multiInstanceCorruptResult = builtins.tryEval (
-    builtins.deepSeq (penanceLib.lowerLock multiInstanceCorruptLock) true
+    builtins.deepSeq (penanceLib.lowerProject {
+      src = multiInstanceExternalSrc;
+      lockText = builtins.toJSON multiInstanceCorruptLock;
+    }) true
   );
   penanceMultiInstanceExternal =
     assert !multiInstanceCorruptResult.success;
@@ -331,7 +307,7 @@ let
               --out "$out/module-order.txt"
             penance-plan module-plan \
               --makefile "$out/module-deps.mk" \
-              --lock penance.lock \
+              --lock ${pkgs.writeText "penance-bench-lowered.json" (builtins.toJSON (loweredProject benchSrc))} \
               --component exe:penance-bench \
               --out "$out/module-plan.json"
 
@@ -390,103 +366,13 @@ let
     mkdir -p "$out"
     ${runBenchChecks "${penanceBenchTestViaLock}/bin/penance-bench-test" "${penanceBenchBenchmarkViaLock}/bin/penance-bench-benchmark"}
   '';
-  # Shared proof program for the Hackage and Stackage StateVar lanes:
-  # the comparison rows only measure equivalent work if both lanes
-  # compile and run the same program.
-  stateVarProofScript = proofName: ''
-    cat > Main.hs <<'EOF'
-    module Main where
-
-    import Data.StateVar ()
-
-    main :: IO ()
-    main =
-      putStrLn "${proofName}"
-    EOF
-    ghc Main.hs -o "$out/bin/${proofName}"
-    "$out/bin/${proofName}" > "$out/output.txt"
-  '';
-  mkStateVarCompileProof =
-    name: ghc: metadata:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          ghc
-        ];
-      }
-      ''
-        mkdir -p "$out/bin"
-        ${stateVarProofScript "statevar-proof"}
-        ${writeMetadataJson metadata}
-      '';
-  mkStackageStateVarCompileProof =
-    name: ghc: metadata:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          ghc
-          pkgs.coreutils
-          pkgs.gawk
-          pkgs.gnugrep
-        ];
-      }
-      ''
-        mkdir -p "$out/bin"
-        cp ${stackageStateVarSnapshot} "$out/snapshot.yaml"
-        snapshot_hash="$(sha256sum "$out/snapshot.yaml" | awk '{print $1}')"
-        test "$snapshot_hash" = "${stackageStateVarSnapshotHash}"
-        awk -v package=StateVar '
-          match($0, "^- hackage: " package "-([0-9][^@[:space:]]*)@", fields) {
-            print package, fields[1], $0
-            found = 1
-            exit
-          }
-          END { if (!found) exit 1 }
-        ' "$out/snapshot.yaml" > "$out/snapshot-resolution.txt"
-        resolved_version="$(awk '{print $2}' "$out/snapshot-resolution.txt")"
-        test "$resolved_version" = "${stackageStateVarVersion}"
-        ${stateVarProofScript "stackage-statevar-proof"}
-        built_version="$(ghc-pkg field StateVar version --simple-output)"
-        test "$built_version" = "$resolved_version"
-        ${writeMetadataJson metadata}
-      '';
-  mkCrossHaskellCompileProof =
-    name: ghc: metadata:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          ghc
-          pkgs.file
-          pkgs.gnugrep
-        ];
-      }
-      ''
-        mkdir -p "$out/bin" build
-        cp -R ${crossHelloSrc} source
-        chmod -R u+w source
-        cd source
-
-        if [ -x ${ghc}/bin/${crossHaskellTarget}-ghc ]; then
-          cross_ghc=${ghc}/bin/${crossHaskellTarget}-ghc
-        elif command -v ${crossHaskellTarget}-ghc >/dev/null 2>&1; then
-          cross_ghc="$(command -v ${crossHaskellTarget}-ghc)"
-        else
-          echo "no ${crossHaskellTarget}-ghc on PATH" >&2
-          exit 1
-        fi
-
-        "$cross_ghc" \
-          -fllvm \
-          -iapp \
-          -outputdir ../build \
-          -odir ../build \
-          -hidir ../build \
-          app/Main.hs \
-          -o "$out/bin/cross-hello"
-
-        ${assertCrossHelloElf}
-        ${writeMetadataJson metadata}
-      '';
+  # The locked StateVar unit, as every consumer of the lock gets it.
+  stateVarUnitId =
+    (pkgs.lib.findFirst (unit: unit.name == "StateVar") (throw "lock-external must lock StateVar")
+      (builtins.fromJSON (builtins.readFile (lockExternalSrc + "/penance.lock"))).externalUnits
+    ).unitId;
+  penanceStateVarUnit =
+    penanceLockExternalProject.packages."lock-external".externalPackages.${stateVarUnitId};
   mkLibraryManifest =
     name: root: metadata:
     pkgs.runCommand name
@@ -502,42 +388,37 @@ let
         test -s "$out/files.txt"
         ${writeMetadataJson metadata}
       '';
-  mkPenanceShellProof =
+  # Builds the benchmark project with `cabal build all` inside a development
+  # shell. Both sides of the shell row run this.
+  mkShellProof =
     name: shell:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          shell.passthru.penanceGhc
-          pkgs.cabal-install
-          pkgs.coreutils
-          pkgs.findutils
-          pkgs.gnugrep
-        ];
-      }
-      ''
-        mkdir -p "$out/bin" "$out/nix-support" build
+    shell.overrideAttrs (old: {
+      inherit name;
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+        pkgs.cabal-install
+        pkgs.gnugrep
+      ];
+      phases = [ "buildPhase" ];
+      buildPhase = ''
+        mkdir -p "$out/bin" build
         cp -R ${benchSrc} source
         chmod -R u+w source
         cd source
         export HOME="$TMPDIR/home"
         export CABAL_DIR="$TMPDIR/cabal"
         mkdir -p "$HOME" "$CABAL_DIR"
-        cabal build all -v1 2>&1 | tee "$out/cabal-build.log"
+        # No repositories: everything must come from the shell.
+        : > "$CABAL_DIR/config"
+        ${pkgs.cabal-install}/bin/cabal build all -v1 2>&1 | tee "$out/cabal-build.log"
         external_builds="$(grep -E 'Downloading|Building [a-z].*-[0-9]' "$out/cabal-build.log" | grep -vc 'penance-bench-0\.1\.0\.0' || true)"
         test "$external_builds" = 0
-        test ${pkgs.lib.escapeShellArg shell.PENANCE_LOCK_PACKAGES} = ${pkgs.lib.escapeShellArg (pkgs.lib.concatStringsSep " " shell.passthru.penanceProjection.externalPackages)}
-        test ${pkgs.lib.escapeShellArg shell.PENANCE_LOCAL_PACKAGES} = ${pkgs.lib.escapeShellArg (pkgs.lib.concatStringsSep " " shell.passthru.penanceProjection.localPackages)}
         exe="$(find dist-newstyle -type f -perm -0100 -name penance-bench | head -n 1)"
         test -n "$exe"
-        cp "$exe" "$out/bin/shell-proof"
-        "$out/bin/shell-proof" > "$out/output.txt"
+        cp "$exe" "$out/bin/penance-bench"
+        "$out/bin/penance-bench" > "$out/output.txt"
         grep -q "generated:penance-bench" "$out/output.txt"
-        ghc-pkg list ${pkgs.lib.concatStringsSep " " shell.passthru.penanceProjection.externalPackages} > "$out/package-db.txt"
-        cabal --numeric-version > "$out/cabal-version.txt"
-        cat > "$out/nix-support/penance-shell.json" <<'JSON'
-        {"schema":"penance/dev-shell-proof/1","compiler":"ghc","packages":${builtins.toJSON shell.passthru.penanceProjection.externalPackages},"localPackages":${builtins.toJSON shell.passthru.penanceProjection.localPackages},"cabal":true,"externalBuilds":0}
-        JSON
       '';
+    });
   mkVariantBundle =
     name: entries:
     pkgs.runCommand name { } (
@@ -560,84 +441,94 @@ let
       ''
     );
   penanceHackageStateVar =
-    mkStateVarCompileProof "penance-hackage-StateVar-${hackageStateVarVersion}"
-      penanceStateVarHackageGhc
+    mkLibraryManifest "penance-hackage-StateVar-${hackageStateVarVersion}" penanceStateVarUnit
       {
         schema = "penance/hackage-package-set/1";
         package = "StateVar";
         version = hackageStateVarVersion;
-        source = "hackage";
+        source = "penance.lock";
       };
+  # The pinned snapshot must resolve to the version the lock holds.
   penanceStackageStateVar =
-    mkStackageStateVarCompileProof "penance-stackage-${stackageResolver}-StateVar"
-      penanceStateVarStackageGhc
-      {
-        schema = "penance/stackage-snapshot/1";
-        resolver = stackageResolver;
-        package = "StateVar";
-        version = stackageStateVarVersion;
-        resolvedFrom = "tests/fixtures/stackage/${stackageResolver}-StateVar.yaml";
-        snapshotUrl = stackageStateVarSnapshotUrl;
-        source = "stackage-snapshots";
-      };
-  penanceBenchShell = mkPenanceShellProof "penance-bench-shell" penanceBenchDevShell;
-  penanceBackpackReal =
-    let
-      backpackCabal = pkgs.haskell.lib.dontHaddock (
-        pkgs.haskell.lib.disableLibraryProfiling (
-          pkgs.haskell.lib.disableExecutableProfiling (
-            pkgs.haskell.lib.disableSharedLibraries (
-              hpkgs.callCabal2nix "backpack-multi-instance" backpackSrc { }
-            )
-          )
-        )
-      );
-      backpackListUser = backpackCabal.overrideAttrs (_: {
-        buildPhase = ''
-          runHook preBuild
-          ./Setup build exe:list-user
-          runHook postBuild
-        '';
-        installPhase = ''
-          runHook preInstall
-          mkdir -p "$out/bin" "$out/nix-support"
-          cp dist/build/list-user/list-user "$out/bin/list-user"
-          "$out/bin/list-user" > "$out/list-user.out"
-          grep -qx 0 "$out/list-user.out"
-          cat > "$out/nix-support/backpack.json" <<'JSON'
-          {"schema":"penance/backpack-real/1","package":"backpack-multi-instance","executable":"list-user","instantiation":"list-map"}
-          JSON
-          runHook postInstall
-        '';
-      });
-    in
-    pkgs.runCommand "penance-backpack-real" { } ''
-      mkdir -p "$out/bin" "$out/nix-support"
-      ln -s ${backpackListUser}/bin/list-user "$out/bin/list-user"
-      "$out/bin/list-user" > "$out/list-user.out"
-      grep -qx 0 "$out/list-user.out"
-      cat > "$out/nix-support/backpack.json" <<'JSON'
-      {"schema":"penance/backpack-real/1","package":"backpack-multi-instance","executable":"list-user","instantiation":"list-map","builder":"cabal-target-wrapper"}
-      JSON
-    '';
+    assert builtins.hashFile "sha256" stackageStateVarSnapshot == stackageStateVarSnapshotHash;
+    assert penanceStateVarUnit.version == stackageStateVarVersion;
+    mkLibraryManifest "penance-stackage-${stackageResolver}-StateVar" penanceStateVarUnit {
+      schema = "penance/stackage-snapshot/1";
+      resolver = stackageResolver;
+      package = "StateVar";
+      version = stackageStateVarVersion;
+      source = "penance.lock";
+    };
+  penanceBenchShell = mkShellProof "penance-bench-shell" penanceBenchDevShell;
+  backpackProject = penanceProject {
+    src = backpackSrc;
+    compiler = "ghc-9.12.3";
+    index-state = "2026-04-01T00:00:00Z";
+    mode = "component";
+  };
+  backpackComponents = backpackProject.packages."backpack-multi-instance".components;
+  penanceBackpackReal = backpackComponents."exe:list-user";
+  # One indefinite library, two implementations, two programs.
+  penanceBackpackInstances = pkgs.runCommand "penance-backpack-instances" { } ''
+    mkdir -p "$out"
+    ${backpackComponents."exe:list-user"}/bin/list-user > "$out/list-user.txt"
+    ${backpackComponents."exe:tagged-user"}/bin/tagged-user > "$out/tagged-user.txt"
+    grep -qx 0 "$out/list-user.txt"
+    test -s "$out/tagged-user.txt"
+    ls ${backpackComponents.lib}/lib/interfaces | grep -q .
+  '';
   penanceCrossHaskellGhc =
     crossHaskellGhcFor
       haskellNixCrossAarch64.buildPackages.haskell.compiler.${crossHaskellCompilerAttr};
+  # penanceProject calls `ghc` and `ghc-pkg`; a cross GHC prefixes both.
+  crossCompilerPackages.ghc = pkgs.symlinkJoin {
+    name = "cross-ghc-unprefixed";
+    paths = [ penanceCrossHaskellGhc ];
+    postBuild = ''
+      for tool in ghc ghc-pkg; do
+        ln -sf "$out/bin/${crossHaskellTarget}-$tool" "$out/bin/$tool"
+      done
+    '';
+  };
+  crossHelloProject = penanceProject {
+    src = crossHelloSrc;
+    compiler = "ghc-9.12.3";
+    index-state = "2026-02-01T00:00:00Z";
+    mode = "component";
+    compilerPackages = crossCompilerPackages;
+    ghcOptions = [ "-fllvm" ];
+  };
+  mkCrossExecutableManifest =
+    name: root: metadata:
+    pkgs.runCommand name
+      {
+        nativeBuildInputs = [
+          pkgs.file
+          pkgs.findutils
+          pkgs.gnugrep
+        ];
+      }
+      ''
+        mkdir -p "$out/bin"
+        exe="$(find ${root}/bin -maxdepth 1 -type f -perm -0100 | head -n 1)"
+        test -n "$exe"
+        cp "$exe" "$out/bin/cross-hello"
+        ${assertCrossHelloElf}
+        ${writeMetadataJson metadata}
+      '';
   penanceHaskellAarch64LinuxReal =
-    mkCrossHaskellCompileProof "penance-haskell-aarch64-linux-real" penanceCrossHaskellGhc
+    mkCrossExecutableManifest "penance-haskell-aarch64-linux-real"
+      crossHelloProject.packages."cross-hello".components."exe:cross-hello"
       {
         schema = "penance/haskell-cross/1";
         target = crossHaskellTarget;
         compiler = crossHaskellCompilerName;
-        source = "raw-cross-ghc";
+        source = "penanceProject";
       };
 in
 {
   inherit
     penanceBenchShellGhc
-    simpleLibComponent
-    backpackSignaturesModule
-    backpackMultiInstanceModule
     penanceBenchComponent
     penanceBenchModule
     penanceBenchLockProject
@@ -647,8 +538,8 @@ in
     penanceBenchTestViaLock
     penanceBenchBenchmarkViaLock
     penanceBenchDevShell
-    penanceBenchO0LockProject
-    penanceBenchO0ViaLock
+    penanceBenchO1LockProject
+    penanceBenchO1ViaLock
     penanceSimpleLibLockProject
     penanceSimpleLibViaLock
     cSourcesProject
@@ -667,12 +558,11 @@ in
     mkPenanceModuleGranularBench
     runBenchChecks
     penanceBenchChecks
-    stateVarProofScript
-    mkStateVarCompileProof
-    mkStackageStateVarCompileProof
-    mkCrossHaskellCompileProof
     mkLibraryManifest
-    mkPenanceShellProof
+    mkShellProof
+    mkCrossExecutableManifest
+    penanceProject
+    penanceBackpackInstances
     mkVariantBundle
     penanceHackageStateVar
     penanceStackageStateVar

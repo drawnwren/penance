@@ -36,7 +36,7 @@
       "haskellNixAttr": "haskellNixBackpackExe",
       "required": true,
       "failure": null,
-      "notes": "Tracks Backpack build parity on the local multi-instantiation fixture."
+      "notes": "penanceProject and haskell.nix each build list-user from the multi-instantiation Backpack fixture at -O0."
     },
     {
       "id": "HN-hackage-package-set",
@@ -48,7 +48,7 @@
       "haskellNixAttr": "haskellNixHackageStateVar",
       "required": true,
       "failure": null,
-      "notes": "Builds pinned StateVar-1.2.2 from Hackage on the penance package-set lane and compares it with haskell.nix hackage-package."
+      "notes": "Each side builds the StateVar-1.2.2 library from its Hackage sdist without documentation: Penance from the committed lock, haskell.nix through hackage-package."
     },
     {
       "id": "HN-stackage-snapshot",
@@ -60,7 +60,7 @@
       "haskellNixAttr": "haskellNixStackageStateVar",
       "required": true,
       "failure": null,
-      "notes": "Parses StateVar's version from the pinned lts-24.41 Stackage snapshot on the penance lane, verifies the built package matches that resolved version, and compares it with haskell.nix snapshots.lts-24.41.StateVar."
+      "notes": "Each side builds the StateVar library at the version the pinned lts-24.41 snapshot names, without documentation. Evaluation fails if the locked Penance version differs from the snapshot."
     },
     {
       "id": "HN-shell-for",
@@ -72,7 +72,7 @@
       "haskellNixAttr": "haskellNixBenchShell",
       "required": true,
       "failure": null,
-      "notes": "Uses the same ghcWithPackages-composed GHC package DB as devShells.default, proves cabal build all compiles the fixture without external dependency builds, and compares it with haskell.nix shellFor."
+      "notes": "Each side runs cabal build all for the benchmark project inside its own development shell, with no package repositories configured, and fails if Cabal builds an external package."
     },
     {
       "id": "HN-project-cross",
@@ -84,7 +84,7 @@
       "haskellNixAttr": "haskellNixProjectCrossAarch64",
       "required": true,
       "failure": null,
-      "notes": "Builds the cross-hello Haskell executable as an aarch64-linux ELF through the raw cross-GHC lane and compares it with haskell.nix projectCross.aarch64-multiplatform. Both lanes intentionally share the same raw cross-GHC; this row measures raw invocation versus haskell.nix projectCross and Setup machinery, not a second haskell.nix compiler bootstrap."
+      "notes": "penanceProject with compilerPackages set to the cross GHC, against haskell.nix projectCross with the same cross GHC. The row measures the project machinery, not a compiler bootstrap."
     },
     {
       "id": "HN-project-variants-overrides",
@@ -96,7 +96,7 @@
       "haskellNixAttr": "haskellNixProjectVariants",
       "required": true,
       "failure": null,
-      "notes": "Builds penance unit and dyndrv module artifacts from the same committed lock, byte-compares their run outputs in penanceProjectVariants, includes a real ghcOptions-O0 override variant, and compares the bundle with a haskell.nix appendModule GHC-options variant bundle."
+      "notes": "Each side builds the benchmark program at its -O0 baseline and as a ghcOptions -O1 variant."
     },
     {
       "id": "HN-tests-benches-checks",
@@ -117,10 +117,10 @@
       "status": "comparison",
       "comparison": "materialization-cache-parity",
       "penanceAttr": "penanceLockCacheManifest",
-      "haskellNixAttr": "haskellNixBenchPlanMaterialized",
+      "haskellNixAttr": "haskellNixMaterializedManifest",
       "required": true,
       "failure": null,
-      "notes": "Builds a penance cache manifest keyed by the committed penance.lock hash and root drv path, and compares it with a haskell.nix project whose plan-nix is supplied through the materialized argument."
+      "notes": "Each side evaluates from a committed plan (penance.lock or haskell.nix materialized files) to the program derivation and records the plan hash and derivation path. Neither side solves or builds the program."
     }
   ]
 }

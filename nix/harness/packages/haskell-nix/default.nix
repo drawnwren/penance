@@ -1,5 +1,4 @@
 {
-  assertCrossHelloElf,
   backpackSrc,
   benchSrc,
   crossHaskellCompilerAttr,
@@ -10,7 +9,9 @@
   haskellNixCompilerShapeFor,
   haskellNixPkgs,
   hsBootThSrc,
+  mkCrossExecutableManifest,
   mkLibraryManifest,
+  mkShellProof,
   moduleCutoff30Src,
   penanceCrossHaskellGhc,
   pkgs,
@@ -18,7 +19,6 @@
   simpleLibSrc,
   stackageResolver,
   stackageStateVarVersion,
-  writeMetadataJson,
   ...
 }:
 let
@@ -27,8 +27,12 @@ let
       name,
       src,
       indexState ? "2026-04-01T00:00:00Z",
-      compilerNixName ? "ghc910",
+      compilerNixName ? "ghc9123",
       configureArgs ? "--disable-tests --disable-benchmarks",
+      # Penance compiles local code with -O0; match it unless the Penance side of
+      # the row goes through Cabal and gets Cabal's default -O1.
+      localGhcOptions ? [ "-O0" ],
+      modules ? [ ],
       extra ? { },
     }:
     haskellNixPkgs.haskell-nix.cabalProject' (
@@ -43,6 +47,15 @@ let
         cabalProject = builtins.readFile (src + "/cabal.project");
         cabalProjectLocal = "";
         cabalProjectFreeze = "";
+        modules = [
+          {
+            packages.${name} = {
+              ghcOptions = localGhcOptions;
+              doHaddock = false;
+            };
+          }
+        ]
+        ++ modules;
       }
       // extra
     );
@@ -83,11 +96,14 @@ let
     indexState = "2026-02-01T00:00:00Z";
     configureArgs = "--enable-tests --enable-benchmarks";
   };
+  # A committed copy of `plan-nix`, haskell.nix's counterpart of penance.lock.
+  haskellNixBenchMaterializedPlan = ../../../../tests/bench/vs-haskell-nix/materialized;
   haskellNixBenchMaterializedProject = haskellNixBenchProject.appendModule {
-    materialized = haskellNixBenchProject.plan-nix;
+    materialized = haskellNixBenchMaterializedPlan;
   };
+  haskellNixBenchMaterializedExe =
+    haskellNixBenchMaterializedProject.hsPkgs."penance-bench".components.exes."penance-bench";
   haskellNixBenchPlan = haskellNixBenchProject.plan-nix;
-  haskellNixBenchPlanMaterialized = haskellNixBenchMaterializedProject.plan-nix.outPath;
   haskellNixBenchPackage = haskellNixBenchProject.hsPkgs."penance-bench";
   haskellNixBenchExe = haskellNixBenchPackage.components.exes."penance-bench";
   haskellNixBenchTest = haskellNixBenchPackage.components.tests."penance-bench-test";
@@ -102,15 +118,22 @@ let
 
     ${runBenchChecks "$test_bin" "$benchmark_bin"}
   '';
+  # Penance builds locked Hackage units without documentation.
+  matchExternal =
+    library:
+    library.override {
+      doHaddock = false;
+      doHoogle = false;
+    };
   haskellNixHackageStateVarPackage = haskellNixPkgs.haskell-nix.hackage-package {
     name = "StateVar";
     version = hackageStateVarVersion;
-    compiler-nix-name = "ghc910";
+    compiler-nix-name = "ghc9123";
     index-state = "2026-02-01T00:00:00Z";
   };
   haskellNixHackageStateVar =
     mkLibraryManifest "haskell-nix-hackage-StateVar-${hackageStateVarVersion}"
-      haskellNixHackageStateVarPackage.components.library
+      (matchExternal haskellNixHackageStateVarPackage.components.library)
       {
         schema = "penance/hackage-package-set/1";
         package = "StateVar";
@@ -119,7 +142,7 @@ let
       };
   haskellNixStackageStateVar =
     mkLibraryManifest "haskell-nix-stackage-${stackageResolver}-StateVar"
-      haskellNixPkgs.haskell-nix.snapshots.${stackageResolver}.StateVar.components.library
+      (matchExternal haskellNixPkgs.haskell-nix.snapshots.${stackageResolver}.StateVar.components.library)
       {
         schema = "penance/stackage-snapshot/1";
         resolver = stackageResolver;
@@ -127,36 +150,35 @@ let
         version = stackageStateVarVersion;
         source = "haskell.nix-stackage";
       };
-  haskellNixBenchShell = haskellNixBenchProject.shellFor {
+  haskellNixBenchDevShell = haskellNixBenchProject.shellFor {
     packages = ps: [ ps."penance-bench" ];
     withHoogle = false;
   };
-  haskellNixBenchO0Project = haskellNixBenchProject.appendModule {
+  haskellNixBenchShell = mkShellProof "haskell-nix-bench-shell" haskellNixBenchDevShell;
+  haskellNixBenchO1Project = haskellNixBenchProject.appendModule {
     modules = [
-      {
-        packages.penance-bench.components.exes.penance-bench.ghcOptions = [ "-O0" ];
-      }
+      { packages.penance-bench.ghcOptions = pkgs.lib.mkForce [ "-O1" ]; }
     ];
   };
-  haskellNixBenchO0Exe =
-    haskellNixBenchO0Project.hsPkgs."penance-bench".components.exes."penance-bench";
+  haskellNixBenchO1Exe =
+    haskellNixBenchO1Project.hsPkgs."penance-bench".components.exes."penance-bench";
   haskellNixCrossHelloProject = mkBaselineProject {
     name = "cross-hello";
     src = crossHelloSrc;
     compilerNixName = crossHaskellCompilerName;
     indexState = "2026-02-01T00:00:00Z";
+    modules = [
+      {
+        packages.cross-hello.components.exes.cross-hello = {
+          ghcOptions = [ "-fllvm" ];
+          setupBuildFlags = pkgs.lib.mkForce [
+            "--ghc-option=-fllvm"
+            "--gcc-option=-fPIC"
+          ];
+        };
+      }
+    ];
     extra = {
-      modules = [
-        {
-          packages.cross-hello.components.exes.cross-hello = {
-            ghcOptions = [ "-fllvm" ];
-            setupBuildFlags = pkgs.lib.mkForce [
-              "--ghc-option=-fllvm"
-              "--gcc-option=-fPIC"
-            ];
-          };
-        }
-      ];
       compilerSelection =
         p:
         let
@@ -177,24 +199,6 @@ let
   };
   haskellNixCrossHelloExe =
     haskellNixCrossHelloProject.projectCross.aarch64-multiplatform.hsPkgs."cross-hello".components.exes."cross-hello";
-  mkCrossExecutableManifest =
-    name: root: metadata:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          pkgs.file
-          pkgs.findutils
-          pkgs.gnugrep
-        ];
-      }
-      ''
-        mkdir -p "$out/bin"
-        exe="$(find ${root}/bin -maxdepth 1 -type f -perm -0100 | head -n 1)"
-        test -n "$exe"
-        cp "$exe" "$out/bin/cross-hello"
-        ${assertCrossHelloElf}
-        ${writeMetadataJson metadata}
-      '';
   haskellNixProjectCrossAarch64 =
     mkCrossExecutableManifest "haskell-nix-project-cross-aarch64" haskellNixCrossHelloExe
       {
@@ -270,7 +274,8 @@ in
     haskellNixBenchProject
     haskellNixBenchMaterializedProject
     haskellNixBenchPlan
-    haskellNixBenchPlanMaterialized
+    haskellNixBenchMaterializedPlan
+    haskellNixBenchMaterializedExe
     haskellNixBenchPackage
     haskellNixBenchExe
     haskellNixBenchTest
@@ -280,11 +285,10 @@ in
     haskellNixHackageStateVar
     haskellNixStackageStateVar
     haskellNixBenchShell
-    haskellNixBenchO0Project
-    haskellNixBenchO0Exe
+    haskellNixBenchO1Project
+    haskellNixBenchO1Exe
     haskellNixCrossHelloProject
     haskellNixCrossHelloExe
-    mkCrossExecutableManifest
     haskellNixProjectCrossAarch64
     haskellNixBenchSurface
     ;

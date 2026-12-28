@@ -69,7 +69,6 @@ data Options = Options
   , optKeepGoing :: Bool
   , optAllowNotImplemented :: Bool
   , optAllowHaskellNixFailures :: Bool
-  , optRequirePenanceFaster :: Bool
   , optRetainPhase :: Maybe String
   , optList :: Bool
   , optNixBin :: FilePath
@@ -86,7 +85,7 @@ data Phase = Phase
   , phaseRequired :: Bool
   , phaseFailure :: Maybe String
   , phaseAllowRebuildFailure :: Bool
-  , phaseSpeedGate :: Bool
+  , phaseComparable :: Bool
   }
   deriving (Eq, Show)
 
@@ -122,7 +121,6 @@ parseOptions args = do
           , optKeepGoing = False
           , optAllowNotImplemented = False
           , optAllowHaskellNixFailures = False
-          , optRequirePenanceFaster = False
           , optRetainPhase = envRetainPhase
           , optList = False
           , optNixBin = nixBin
@@ -147,7 +145,6 @@ parseOptions args = do
         "--keep-going" : xs -> go options {optKeepGoing = True} xs
         "--allow-not-implemented" : xs -> go options {optAllowNotImplemented = True} xs
         "--allow-haskell-nix-failures" : xs -> go options {optAllowHaskellNixFailures = True} xs
-        "--require-penance-faster" : xs -> go options {optRequirePenanceFaster = True} xs
         "--list" : xs -> go options {optList = True} xs
         "-h" : _ -> usage >> exitSuccess
         "--help" : _ -> usage >> exitSuccess
@@ -170,16 +167,17 @@ usage =
       , "  --out-dir DIR        output directory"
       , "  --phase ID           run only one phase; may be repeated"
       , "  --skip-phase ID      exclude one phase; may be repeated"
-      , "  --repeat N           repeat runnable measurements N times (default: 1)"
-      , "  --rebuild            pass --rebuild to nix build for local rebuild timing"
+      , "  --repeat N           repeat runnable measurements N times (default: 1);"
+      , "                       repeats after the first are normally cached and are"
+      , "                       marked so. Use bench-workflows to compare speed"
+      , "  --rebuild            pass --rebuild to nix build: reruns only the top-level"
+      , "                       derivation and checks that it is reproducible"
       , "  --dry-run            use nix build --dry-run instead of real builds"
       , "  --keep-going         continue after a failed runnable measurement"
       , "  --allow-not-implemented"
       , "                       report not_implemented rows but do not fail the suite"
       , "  --allow-haskell-nix-failures"
       , "                       report haskell.nix rebuild build failures but do not fail the suite"
-      , "  --require-penance-faster"
-      , "                       fail when a measured section median is not faster on penance"
       , "  --list               print the phase matrix and exit"
       , "  -h, --help           show this help"
       ]
@@ -215,7 +213,7 @@ decodePhase value = do
     <*> boolField "required" fields
     <*> optionalStringField "failure" fields
     <*> optionalBoolField False "allowRebuildFailure" fields
-    <*> optionalBoolField True "speedGate" fields
+    <*> optionalBoolField True "comparable" fields
 
 printPhaseList :: [Phase] -> IO ()
 printPhaseList phases = do
@@ -261,11 +259,10 @@ runBench options system phases = do
   writeUtf8File metricsJsonl ""
 
   rows <- runPhases options system logDir linkDir selectedPhases
-  let speedFailures = sectionSpeedFailures options rows
-      failures = countEffectiveFailures options rows + length speedFailures
+  let failures = countEffectiveFailures options rows
   appendUtf8File metricsTsv (concatMap ((++ "\n") . renderTsvRow) rows)
   appendUtf8File metricsJsonl (concatMap ((++ "\n") . renderJson . rowJson) rows)
-  writeUtf8File summaryJson (renderJson (summaryJsonValue stamp system options failures speedFailures rows) ++ "\n")
+  writeUtf8File summaryJson (renderJson (summaryJsonValue stamp system options failures rows) ++ "\n")
 
   hPutStr stderr $
     unlines
@@ -274,7 +271,7 @@ runBench options system phases = do
       , "  " ++ metricsJsonl
       , "  " ++ summaryJson
       ]
-  hPutStr stderr (renderHumanSummary system options failures speedFailures rows)
+  hPutStr stderr (renderHumanSummary system options failures rows)
   when (failures /= 0) exitFailure
 
 selected :: Options -> Phase -> Bool
@@ -310,7 +307,7 @@ runPhases options system logDir linkDir phases =
                   , rowRebuildEventNames = []
                   , rowExpectedMaxRebuildEvents = Nothing
                   , rowAllowRebuildFailure = phaseAllowRebuildFailure phase
-                  , rowSpeedGate = phaseSpeedGate phase
+                  , rowComparable = phaseComparable phase
                   }
           case phaseHaskellNixAttr phase of
             Nothing ->
@@ -390,8 +387,8 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
           evalRef = optFlake options ++ "#packages." ++ system ++ "." ++ attr ++ ".drvPath"
           evalLog = logDir </> runName ++ "-eval.log"
           evalOut = logDir </> runName ++ "-eval.out"
-          evalCommand = optNixBin options ++ " eval --raw " ++ evalRef
-      evalResult <- timedReadSplit evalOut evalLog (optNixBin options) ["eval", "--raw", evalRef]
+          evalCommand = optNixBin options ++ " eval --option eval-cache false --raw " ++ evalRef
+      evalResult <- timedReadSplit evalOut evalLog (optNixBin options) ["eval", "--option", "eval-cache", "false", "--raw", evalRef]
       drvPath <- if trStatus evalResult == 0 then Just . strip <$> readUtf8File evalOut else pure Nothing
       let evalRow =
             baseRow
@@ -447,6 +444,7 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
               realizedOut = trStatus buildResult == 0 && not (optDryRun options)
           realizedPath <- if realizedOut then Just <$> canonicalizePath outLink else pure Nothing
           closureSize <- if realizedOut then pathNarSize options outLink else pure 0
+          builtCount <- if optDryRun options then pure 0 else countBuiltDerivations <$> readUtf8File buildLog
           let buildRow =
                 baseRow
                   { rowRunId = runId
@@ -459,6 +457,7 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
                   , rowDrvPath = nonEmptyMaybe =<< drvPath
                   , rowOutPath = realizedPath
                   , rowClosureNarSize = closureSize
+                  , rowRebuildEventCount = builtCount
                   , rowLog = Just rowLogPath
                   , rowCommand = Just rowCommandText
                   }
@@ -486,7 +485,7 @@ measureBackend options system logDir linkDir phase backend maybeAttr repeatIndex
         , rowRebuildEventNames = []
         , rowExpectedMaxRebuildEvents = Nothing
         , rowAllowRebuildFailure = phaseAllowRebuildFailure phase
-        , rowSpeedGate = phaseSpeedGate phase
+        , rowComparable = phaseComparable phase
         }
 
 cleanupResultLinks :: FilePath -> String -> IO ()
@@ -536,6 +535,11 @@ isCompilerDerivation path =
    in "-ghc-" `isInfixOf` name
         && ".drv" `isSuffixOf` name
         && not ("-deps.drv" `isSuffixOf` name)
+
+-- | Derivations this command ran, including `--rebuild` checks.
+countBuiltDerivations :: String -> Int
+countBuiltDerivations =
+  length . filter (\line -> any (`isPrefixOf` line) ["building '", "checking outputs of '"]) . lines
 
 data TimedResult = TimedResult
   { trStatus :: Int
@@ -588,8 +592,8 @@ decodeNarSize value = do
     JsonObject fields : _ -> numberField "narSize" fields
     _ -> Left "path-info output did not contain an object"
 
-summaryJsonValue :: String -> String -> Options -> Int -> [SectionTotal] -> [Row] -> Json
-summaryJsonValue stamp system options failures speedFailures rows =
+summaryJsonValue :: String -> String -> Options -> Int -> [Row] -> Json
+summaryJsonValue stamp system options failures rows =
   Json.object
     [ ("schema", Json.string (renderPenanceSchema ArchitecturePhaseBenchSchemaV1))
     , ("created", Json.string stamp)
@@ -603,22 +607,12 @@ summaryJsonValue stamp system options failures speedFailures rows =
           , ("dryRun", Json.bool (optDryRun options))
           , ("allowNotImplemented", Json.bool (optAllowNotImplemented options))
           , ("allowHaskellNixFailures", Json.bool (optAllowHaskellNixFailures options))
-          , ("requirePenanceFaster", Json.bool (optRequirePenanceFaster options))
           ]
       )
     , ("failures", jsonNumber (toInteger failures))
     , ("recordedFailures", jsonNumber (toInteger (countFailureRows rows)))
     , ("allowedFailures", jsonNumber (toInteger (countAllowedFailures options rows)))
-    , ("speedFailures", Json.array (map sectionTotalJson speedFailures))
     , ("rows", Json.array (map rowJson rows))
-    ]
-
-sectionTotalJson :: SectionTotal -> Json
-sectionTotalJson total =
-  Json.object
-    [ ("phaseId", Json.string (sectionPhaseId total))
-    , ("penanceMedianMs", jsonNumber (sectionPenanceMedianMs total))
-    , ("haskellNixMedianMs", jsonNumber (sectionHaskellMedianMs total))
     ]
 
 rowJson :: Row -> Json
@@ -640,11 +634,12 @@ rowJson row =
     , ("log", maybe Json.JsonNull Json.string (rowLog row))
     , ("command", maybe Json.JsonNull Json.string (rowCommand row))
     , ("allowRebuildFailure", Json.bool (rowAllowRebuildFailure row))
-    , ("speedGate", Json.bool (rowSpeedGate row))
+    , ("comparable", Json.bool (rowComparable row))
+    , ("builtDerivations", jsonNumber (toInteger (rowRebuildEventCount row)))
     ]
 
-renderHumanSummary :: String -> Options -> Int -> [SectionTotal] -> [Row] -> String
-renderHumanSummary system options failures speedFailures rows =
+renderHumanSummary :: String -> Options -> Int -> [Row] -> String
+renderHumanSummary system options failures rows =
   unlines $
     [ "Architecture benchmark summary"
     , "  system: " ++ system
@@ -664,13 +659,9 @@ renderHumanSummary system options failures speedFailures rows =
          ]
       ++ renderMeasurements
       ++ [ ""
-         , "Section totals:"
+         , "Section totals (comparable rows, repeats that built something):"
          ]
       ++ renderSectionTotals
-      ++ [ ""
-         , "Speed failures:"
-         ]
-      ++ renderSpeedFailures
       ++ [ ""
          , "Skipped:"
          ]
@@ -726,10 +717,6 @@ renderHumanSummary system options failures speedFailures rows =
           , "  -----                    --------------  ------------------"
           ]
             ++ map renderSectionTotal totals
-    renderSpeedFailures =
-      if null speedFailures
-        then ["  none"]
-        else map renderSpeedFailure speedFailures
     renderSkipped =
       if null skippedRows
         then ["  none"]
@@ -780,26 +767,22 @@ sectionTotals rows =
       , Just penance <- [backendRunTotal key PenanceBackend]
       , Just haskellNix <- [backendRunTotal key HaskellNixBackend]
       ]
-    measurementRows = filter isMeasurementRow rows
+    measurementRows = filter (\row -> isMeasurementRow row && rowComparable row) rows
     backendRunTotal key backend =
       let backendRows =
             [row | row <- measurementRows, measurementRunKey row == key, rowBackend row == backend]
           hasEval = any ((== EvalDrvPathAction) . rowAction) backendRows
           hasRealization = any (\row -> rowAction row `elem` [BuildAction, BuildDryRunAction]) backendRows
           allSuccessful = all (benchmarkStatusSucceeded . rowStatus) backendRows
-       in if hasEval && hasRealization && allSuccessful
+          -- A repeat answered from the store says nothing about build speed.
+          allBuilt = not (any rowWasCached backendRows)
+       in if hasEval && hasRealization && allSuccessful && allBuilt
             then Just (sum (map rowWallMs backendRows))
             else Nothing
 
 measurementRunKey :: Row -> (String, String)
 measurementRunKey row =
   (rowRunId row, rowPhaseId row)
-
-sectionSpeedFailures :: Options -> [Row] -> [SectionTotal]
-sectionSpeedFailures options rows =
-  if optRequirePenanceFaster options
-    then filter (\total -> sectionPenanceMedianMs total >= sectionHaskellMedianMs total) (sectionTotals (filter rowSpeedGate rows))
-    else []
 
 renderSectionTotal :: SectionTotal -> String
 renderSectionTotal total =
@@ -810,16 +793,6 @@ renderSectionTotal total =
       , renderSeconds (sectionPenanceMedianMs total)
       , renderSeconds (sectionHaskellMedianMs total)
       ]
-    ++ if sectionPenanceMedianMs total < sectionHaskellMedianMs total then " ✅" else ""
-
-renderSpeedFailure :: SectionTotal -> String
-renderSpeedFailure total =
-  "  - "
-    ++ sectionPhaseId total
-    ++ ": penance median "
-    ++ renderSeconds (sectionPenanceMedianMs total)
-    ++ " vs haskell.nix median "
-    ++ renderSeconds (sectionHaskellMedianMs total)
 
 median :: [Integer] -> Integer
 median [] = 0
@@ -865,14 +838,16 @@ renderBackendCell winners backend maybeRow =
 statusSuffix :: Row -> String
 statusSuffix row =
   if benchmarkStatusSucceeded (rowStatus row)
-    then ""
+    then if rowWasCached row then " (cached)" else ""
     else " (" ++ renderBenchmarkStatus (rowStatus row) ++ ")"
 
 winnerBackends :: [(BenchmarkBackend, Maybe Row)] -> [BenchmarkBackend]
 winnerBackends candidates =
   case successful of
     [] -> []
-    _ ->
+    _
+      | any (\(_, row) -> rowWasCached row || not (rowComparable row)) successful -> []
+      | otherwise ->
       let best = minimum (map (rowWallMs . snd) successful)
        in [backend | (backend, row) <- successful, rowWallMs row == best]
   where
@@ -881,6 +856,13 @@ winnerBackends candidates =
       | (backend, Just row) <- candidates
       , benchmarkStatusSucceeded (rowStatus row)
       ]
+
+-- | A successful build row whose outputs already existed, so nothing ran.
+rowWasCached :: Row -> Bool
+rowWasCached row =
+  rowAction row == BuildAction
+    && benchmarkStatusSucceeded (rowStatus row)
+    && rowRebuildEventCount row == 0
 
 isMeasurementRow :: Row -> Bool
 isMeasurementRow row =

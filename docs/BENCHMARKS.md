@@ -9,7 +9,7 @@ nix run .#bench
 ```
 
 This is the command that must stay complete as benchmark coverage grows. It runs
-the architecture phase suite, an architecture rebuild pass, rebuild-count
+the workflow benchmark, the architecture phase suite, a top-level reproducibility pass, rebuild-count
 scenarios, the haskell.nix advertised-baseline coverage suite, the architecture
 functionality-gap suite, surface parity validation, the legacy vs-haskell.nix
 harness, a default Hackage package validation, and a default Stackage package
@@ -24,17 +24,57 @@ back into the final `Suite metrics` section. It also writes `summary.txt` and
 
 Gap suites stay strict when run directly, but the total runner records their
 `not_implemented` rows as allowed gaps so `nix run .#bench` can be the complete
-measurement command. The architecture rebuild pass also records haskell.nix-only
+measurement command. The reproducibility pass also records haskell.nix-only
 `--rebuild` nondeterminism without making the aggregate run fail.
 
-The total runner uses three repeats for the architecture phase and
-haskell.nix-baseline comparison suites. Those suites print section-total medians
-and fail the aggregate run if an implemented section is not faster on penance
-than on haskell.nix.
+## Workflow Benchmark
 
-The default Stackage resolver/package pair is `lts-24.41` / `StateVar`. It
+This is the suite that says what using Penance feels like, and the only one with
+a speed gate:
+
+```sh
+nix run .#bench-workflows
+nix run .#bench-workflows -- --list
+nix run .#bench-workflows -- --scenarios body-leaf,no-op --repeat 1
+```
+
+It times developer actions on `tests/bench/workflows/project`: four packages, 120
+library modules, and aeson, lens and servant among the dependencies. The project
+is written by `tests/bench/workflows/Generate.hs`; change the generator, not its
+output. Three backends can run:
+
+- `penance`: `penanceProject` through a consumer flake, with public defaults
+- `haskell-nix`: the same project through `cabalProject'`
+- `cabal`: `cabal build -O0` in an open development shell
+
+Local code is compiled with `-O0`, without profiling or documentation, on every
+backend. All of them use GHC 9.12.3.
+
+Every repeat makes a new edit, so none can be answered from the store, and a
+repeat that should build but builds nothing fails the run. Evaluation and build
+time are recorded separately. Dependencies and tools are built before timing.
+Without the IOG cache, haskell.nix first builds GHC from source.
+
+`--require-penance-faster` compares medians for `cold-local`, `no-op`, the four
+edits and `type-error`. `nix run .#bench` passes it.
+
+The latest recorded run is
+[2026-12-27, x86_64-linux](benchmarks/2026-12-27-x86_64-linux.md).
+
+Record results that are meant to be quoted under `docs/benchmarks/`, with the
+machine they came from. `.github/workflows/bench.yml` runs the suite by hand on a
+self-hosted runner labelled `penance-bench`.
+
+## Matrix Suites
+
+The matrix suites check that equivalent targets build on both sides and record
+their times. They do not gate speed. A target that is already in the store is
+marked `(cached)` and gets no winner, because its time is only evaluation and
+lookup.
+
+The default Stackage resolver/package pair is `nightly-2026-03-27` / `StateVar`. It
 keeps the total benchmark's Stackage closure lane small and on the same GHC
-9.10.3 snapshot family as the architecture baseline. To run the total suite
+9.12.3 snapshot family as the architecture baseline. To run the total suite
 against a larger Stackage package such as `servant`, set
 `PENANCE_BENCH_STACKAGE_PACKAGE`, for example:
 
@@ -70,12 +110,10 @@ each architecture phase in `tests/architecture/phase-matrix.json`.
 nix run .#bench-architecture-phases
 ```
 
-Add `--repeat 3 --require-penance-faster` to enforce the same section-median
-speed gate used by the total benchmark.
-
-The aggregate forced-rebuild pass excludes `M6-cross-aarch64`. Applying Nix's
-recursive `--rebuild` mode to that row rebuilds the cross-GHC toolchain rather
-than only the Haskell fixture; M6 remains covered by the normal phase matrix.
+The reproducibility pass runs `nix build --rebuild`. Nix rebuilds only the
+top-level derivation of each target and compares it with the stored output, so
+this checks reproducibility and is not a rebuild time. It excludes
+`M6-cross-aarch64`, which the normal phase matrix covers.
 
 For haskell.nix advertised-baseline coverage, including explicit failing rows
 for parity features penance does not implement yet, run:
@@ -83,9 +121,6 @@ for parity features penance does not implement yet, run:
 ```sh
 nix run .#bench-haskell-nix-baseline -- --keep-going
 ```
-
-Add `--repeat 3 --require-penance-faster` to enforce the same section-median
-speed gate used by the total benchmark.
 
 For required architecture functionality that still lacks a passing benchmark
 row, run:
@@ -104,7 +139,8 @@ For rebuild-count scenarios used by cutoff rows, run:
 nix run .#bench-rebuild-scenarios -- --keep-going
 ```
 
-The bounded no-op scenario enforces zero rebuild events. Dyndrv cutoff
+The bounded no-op scenario builds the target first, then requires that nothing
+is left to build. Dyndrv cutoff
 rows use real build logs to assert exact planner/module/assemble events, while
 older rows still use dry-run derivation diffs. Scenarios without a bound report
 current counts and fail until the matching mechanism exists. The total
@@ -157,7 +193,7 @@ nix eval --raw .#packages.$(nix eval --raw --impure --expr builtins.currentSyste
 nix eval --raw .#packages.$(nix eval --raw --impure --expr builtins.currentSystem).penanceBenchComponent.drvPath
 ```
 
-This is currently an eval/planning comparison. `penance` still emits graph-plan JSON, not real Haskell build derivations, so first-build and incremental-rebuild timings are intentionally left blank until dynamic derivation emission lands.
+The `penanceBench*` rows evaluate and dry-run real Haskell build derivations in module and component mode. The recorded run below predates that change: it measured the removed graph-plan prototype and needs to be repeated.
 
 The harness uses `PENANCE_NIX_BIN` when set. Otherwise every app and recursive
 builder uses the pinned `pkgs.nix` in its closure. Set the override explicitly
@@ -205,7 +241,7 @@ jq . result/surface-parity.json
 
 It normalizes three inputs:
 
-- `penanceBenchModule` root-planner output
+- `penanceBenchSurface`, a JSON projection of the lowered project
 - `haskellNixBenchSurface`, a JSON projection of the real haskell.nix package/component attrs
 - `tests/bench/vs-haskell-nix/project/penance-bench.cabal`
 
@@ -270,19 +306,19 @@ Current limitation: this validates the package/component surface against haskell
 Use the Stackage package benchmark when you want the package selected from a snapshot and the Nix build to realize its dependency closure:
 
 ```sh
-nix run .#bench-stackage-package -- lts-24.41 StateVar
+nix run .#bench-stackage-package -- nightly-2026-03-27 StateVar
 ```
 
 Equivalent long-form flags:
 
 ```sh
-nix run .#bench-stackage-package -- --resolver lts-24.41 --package StateVar
+nix run .#bench-stackage-package -- --resolver nightly-2026-03-27 --package StateVar
 ```
 
 For a fast smoke test that still resolves the snapshot and computes the closure JSON without realizing the full compiler/package closure:
 
 ```sh
-nix run .#bench-stackage-package -- --dry-run lts-24.41 StateVar
+nix run .#bench-stackage-package -- --dry-run nightly-2026-03-27 StateVar
 ```
 
 The app:

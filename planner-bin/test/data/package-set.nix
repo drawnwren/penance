@@ -1,5 +1,5 @@
 {
-  "compiler" = "ghc-9.10.2";
+  "compiler" = "ghc-9.12.3";
   "indexState" = "2026-02-01T00:00:00Z";
   "packages" = {
     "StateVar" = {
@@ -18,5 +18,5 @@
     };
   };
   "schema" = "penance/package-set/2";
-  "stackage" = "lts-24.41";
+  "stackage" = "nightly-2026-03-27";
 }

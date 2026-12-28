@@ -1,0 +1,56 @@
+cabal-version: 3.0
+name: workflow-core
+version: 0.1.0.0
+build-type: Simple
+license: NONE
+
+library
+  hs-source-dirs: src
+  default-language: Haskell2010
+  exposed-modules:
+    Workflow.Core.M01
+    Workflow.Core.M02
+    Workflow.Core.M03
+    Workflow.Core.M04
+    Workflow.Core.M05
+    Workflow.Core.M06
+    Workflow.Core.M07
+    Workflow.Core.M08
+    Workflow.Core.M09
+    Workflow.Core.M10
+    Workflow.Core.M11
+    Workflow.Core.M12
+    Workflow.Core.M13
+    Workflow.Core.M14
+    Workflow.Core.M15
+    Workflow.Core.M16
+    Workflow.Core.M17
+    Workflow.Core.M18
+    Workflow.Core.M19
+    Workflow.Core.M20
+    Workflow.Core.M21
+    Workflow.Core.M22
+    Workflow.Core.M23
+    Workflow.Core.M24
+    Workflow.Core.M25
+    Workflow.Core.M26
+    Workflow.Core.M27
+    Workflow.Core.M28
+    Workflow.Core.M29
+    Workflow.Core.M30
+    Workflow.Core.M31
+    Workflow.Core.M32
+    Workflow.Core.M33
+    Workflow.Core.M34
+    Workflow.Core.M35
+    Workflow.Core.M36
+    Workflow.Core.M37
+    Workflow.Core.M38
+    Workflow.Core.M39
+    Workflow.Core.M40
+  build-depends:
+    base >=4.20 && <5,
+    aeson,
+    containers,
+    lens,
+    text

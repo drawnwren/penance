@@ -1,0 +1,10 @@
+cabal-version: 3.8
+name: native-name-collision
+version: 0.1.0.0
+build-type: Simple
+
+executable native-name-collision
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends: base, bytestring, postgresql-libpq-pkgconfig ==0.11, zlib ==0.7.1.1
+  default-language: GHC2021

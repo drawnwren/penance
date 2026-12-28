@@ -1,0 +1,37 @@
+name: Workflow benchmark
+
+# Timings are only comparable on a machine that runs nothing else, so this
+# targets a dedicated runner labelled `penance-bench` and is started by hand.
+# To publish a run, copy its summary.md and metrics.tsv to docs/benchmarks/.
+on:
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Timed repeats per scenario
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency: workflow-benchmark
+
+env:
+  NIX_CONFIG: extra-experimental-features = wasm-builtin ca-derivations
+
+jobs:
+  workflows:
+    runs-on: [self-hosted, penance-bench]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the workflow benchmark
+        env:
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          PENANCE_REPO="$PWD" nix run .#bench-workflows -- \
+            --repeat "$REPEAT" --out-dir bench-out --require-penance-faster
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-benchmark
+          path: bench-out

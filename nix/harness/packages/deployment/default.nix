@@ -1,10 +1,11 @@
 {
   benchSrc,
   haskellNixBenchExe,
-  haskellNixBenchO0Exe,
+  haskellNixBenchMaterializedExe,
+  haskellNixBenchMaterializedPlan,
+  haskellNixBenchO1Exe,
   mkVariantBundle,
-  penanceBenchDyndrv,
-  penanceBenchO0ViaLock,
+  penanceBenchO1ViaLock,
   penanceBenchViaLock,
   pkgs,
   ...
@@ -36,13 +37,14 @@ let
         {"schema":"penance/msc-bundle/1","root":"${root}","pathCount":$path_count,"narSize":$nar_size,"closureInfo":"${closure}"}
         JSON
       '';
+  # Evaluates from a committed plan to the program's derivation, without solving
+  # and without building the program.
   mkLockCacheManifest =
-    name: lockPath: root:
+    name: planFile: root:
     let
-      lockHash = builtins.hashFile "sha256" lockPath;
       manifest = builtins.toJSON {
         schema = "penance/lock-cache-manifest/1";
-        inherit lockHash;
+        planHash = builtins.hashFile "sha256" planFile;
         rootDrv = builtins.unsafeDiscardStringContext root.drvPath;
       };
     in
@@ -54,29 +56,27 @@ let
   penanceLockCacheManifest = mkLockCacheManifest "penance-cache-manifest" (
     benchSrc + "/penance.lock"
   ) penanceBenchViaLock;
-  penanceProjectVariants = pkgs.runCommand "penance-project-variants" { } ''
-    mkdir -p "$out/variants" "$out/nix-support"
-    ln -s ${penanceBenchViaLock} "$out/variants/granularity-unit"
-    ln -s ${penanceBenchDyndrv} "$out/variants/granularity-module"
-    ln -s ${penanceBenchO0ViaLock} "$out/variants/ghcOptions-O0"
-
-    "$out/variants/granularity-unit/bin/penance-bench" > "$out/granularity-unit.out"
-    "$out/variants/granularity-module/bin/penance-bench" > "$out/granularity-module.out"
-    cmp "$out/granularity-unit.out" "$out/granularity-module.out"
-    cmp ${penanceBenchDyndrv}/output.txt "$out/granularity-module.out"
-
-    cat > "$out/variants.json" <<'JSON'
-    {"schema":"penance/project-variants/1","variants":["granularity-unit","granularity-module","ghcOptions-O0"],"granularity":{"unit":"penanceBenchViaLock","module":"penanceBenchDyndrv","sameLock":"tests/bench/vs-haskell-nix/project/penance.lock","outputsEquivalent":true}}
-    JSON
-  '';
+  haskellNixMaterializedManifest = mkLockCacheManifest "haskell-nix-cache-manifest" (
+    haskellNixBenchMaterializedPlan + "/.plan.nix/penance-bench.nix"
+  ) haskellNixBenchMaterializedExe;
+  penanceProjectVariants = mkVariantBundle "penance-project-variants" [
+    {
+      name = "baseline";
+      path = penanceBenchViaLock;
+    }
+    {
+      name = "ghcOptions-O1";
+      path = penanceBenchO1ViaLock;
+    }
+  ];
   haskellNixProjectVariants = mkVariantBundle "haskell-nix-project-variants" [
     {
       name = "baseline";
       path = haskellNixBenchExe;
     }
     {
-      name = "appendModule-ghcOptions-O0";
-      path = haskellNixBenchO0Exe;
+      name = "ghcOptions-O1";
+      path = haskellNixBenchO1Exe;
     }
   ];
   mkWarpLoop =
@@ -112,6 +112,7 @@ in
     penanceMscBundle
     haskellNixMscBundle
     penanceLockCacheManifest
+    haskellNixMaterializedManifest
     penanceProjectVariants
     haskellNixProjectVariants
     mkWarpLoop

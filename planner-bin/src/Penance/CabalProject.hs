@@ -5,8 +5,9 @@ module Penance.CabalProject
   )
 where
 
-import Data.Char (isSpace, toLower)
+import Data.Char (isAlphaNum, toLower)
 import Data.List (sort)
+import Penance.BoundRelaxation (AllowNewer, parseAllowNewer)
 import Penance.CabalLex
   ( LogicalLine (..)
   , collectContinuation
@@ -23,13 +24,14 @@ data CabalProject = CabalProject
   , projectSourceRepos :: [[(String, String)]]
   , projectIndexState :: Maybe String
   , projectConstraints :: [String]
+  , projectAllowNewer :: [AllowNewer]
   }
   deriving (Eq, Show)
 
 parseCabalProject :: String -> Either String CabalProject
-parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
+parseCabalProject text = go (logicalLines text) [] [] [] Nothing [] []
   where
-    go [] packages optionalPackages repos indexState constraints =
+    go [] packages optionalPackages repos indexState constraints allowNewer =
       Right
         CabalProject
           { projectPackages = sortNub packages
@@ -37,12 +39,15 @@ parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
           , projectSourceRepos = sort repos
           , projectIndexState = indexState
           , projectConstraints = sortNub constraints
+          , projectAllowNewer = sortNub allowNewer
           }
-    go (line : rest) packages optionalPackages repos indexState constraints
+    go (line : rest) packages optionalPackages repos indexState constraints allowNewer
       | logicalIndent line /= 0 = malformed line
       | map toLower (logicalText line) == "source-repository-package" = do
           (repo, remaining) <- parseSourceRepo rest []
-          go remaining packages optionalPackages (sort repo : repos) indexState constraints
+          go remaining packages optionalPackages (sort repo : repos) indexState constraints allowNewer
+      | isIgnoredStanza (logicalText line) =
+          go (dropWhile ((> 0) . logicalIndent) rest) packages optionalPackages repos indexState constraints allowNewer
       | otherwise = do
           (field, firstValue) <- splitField "cabal.project" line
           let normalizedField = map toLower field
@@ -56,6 +61,7 @@ parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
                 repos
                 indexState
                 constraints
+                allowNewer
             "optional-packages" ->
               go
                 remaining
@@ -64,8 +70,9 @@ parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
                 repos
                 indexState
                 constraints
+                allowNewer
             "index-state" ->
-              go remaining packages optionalPackages repos (Just (trim value)) constraints
+              go remaining packages optionalPackages repos (Just (trim value)) constraints allowNewer
             "constraints" ->
               go
                 remaining
@@ -74,9 +81,18 @@ parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
                 repos
                 indexState
                 (splitConstraintValues value ++ constraints)
+                allowNewer
+            "allow-newer" -> do
+              entries <- traverse (relaxation (line : rest)) (relaxationValues value)
+              go remaining packages optionalPackages repos indexState constraints (entries ++ allowNewer)
+            "allow-older"
+              | null (relaxationValues value) ->
+                  go remaining packages optionalPackages repos indexState constraints allowNewer
+              | otherwise ->
+                  Left (atLine line ++ "allow-older is not supported; locked builds keep lower bounds")
             _
               | normalizedField `elem` ignoredProjectFields ->
-                  go remaining packages optionalPackages repos indexState constraints
+                  go remaining packages optionalPackages repos indexState constraints allowNewer
               | otherwise ->
                   Left
                     ( "cabal.project line "
@@ -107,9 +123,7 @@ parseCabalProject text = go (logicalLines text) [] [] [] Nothing []
 
 ignoredProjectFields :: [String]
 ignoredProjectFields =
-  [ "allow-newer"
-  , "allow-older"
-  , "with-compiler"
+  [ "with-compiler"
   , "repository"
   , "remote-repo-cache"
   , "jobs"
@@ -119,6 +133,36 @@ ignoredProjectFields =
   , "tests"
   , "benchmarks"
   ]
+
+-- | Sections such as @package foo@ have no colon. Cabal applies them while
+-- solving; none of their fields affect the project inventory.
+isIgnoredStanza :: String -> Bool
+isIgnoredStanza text =
+  case words (map toLower text) of
+    ["package", name] -> ':' `notElem` name
+    ["repository", name] -> ':' `notElem` name
+    ["program-options"] -> True
+    ["program-locations"] -> True
+    _ -> False
+
+-- | Cabal's @none@ is the default, so it adds no entries.
+relaxationValues :: String -> [String]
+relaxationValues = filter ((/= "none") . map toLower) . splitConstraintValues
+
+-- | Parse an entry, blaming the line it is written on.
+relaxation :: [LogicalLine] -> String -> Either String AllowNewer
+relaxation fieldLines entry =
+  either (Left . (location ++)) Right (parseAllowNewer entry)
+  where
+    location =
+      case [line | (line, text) <- zip fieldLines texts, entry `elem` splitConstraintValues text] of
+        line : _ -> atLine line
+        [] -> concatMap atLine (take 1 fieldLines)
+    -- The first line starts with the field name.
+    texts = zipWith ($) (drop 1 . dropWhile (/= ':') : repeat id) (map logicalText fieldLines)
+
+atLine :: LogicalLine -> String
+atLine line = "cabal.project line " ++ show (logicalNumber line) ++ ": "
 
 splitPackageWords :: String -> [FilePath]
 splitPackageWords = filter (not . null) . map trimCommas . words
@@ -151,10 +195,13 @@ splitConstraintValues = reverse . finish . foldl step ([], [], 0)
 
 qualifyConstraintForAllScopes :: String -> String
 qualifyConstraintForAllScopes constraint =
-  case span (not . isSpace) constraint of
+  case span isSubjectChar constraint of
     (subject, rest)
       | any (`elem` subject) ".:" -> constraint
       | otherwise -> "any." ++ subject ++ rest
+  where
+    -- Operators may follow the name directly, as in `text==2.1.2`.
+    isSubjectChar character = isAlphaNum character || character `elem` "-.:"
 
 insertField :: String -> String -> [(String, String)] -> [(String, String)]
 insertField name value fields = (name, value) : filter ((/= name) . fst) fields

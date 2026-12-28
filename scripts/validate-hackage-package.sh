@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Evaluating penance needs builtins.wasm.
+export NIX_CONFIG="extra-experimental-features = wasm-builtin ca-derivations
+${NIX_CONFIG:-}"
+
 usage() {
   cat >&2 <<'EOF'
 usage: validate-hackage-package.sh [--index-state TIMESTAMP|HEAD] --compiler ID --compiler-nix-name NAME PACKAGE_OR_PACKAGE_VERSION

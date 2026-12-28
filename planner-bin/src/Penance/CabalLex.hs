@@ -29,8 +29,11 @@ logicalLines text =
   , not (null (trim uncommented))
   ]
 
+-- | Cabal comments occupy a whole line; a later @--@ belongs to the field value.
 stripComment :: String -> String
-stripComment text = maybe text fst (splitSubstring "--" text)
+stripComment text
+  | "--" `isPrefixOf` dropWhile isSpace text = ""
+  | otherwise = text
 
 splitField :: String -> LogicalLine -> Either String (String, String)
 splitField context line =

@@ -1,0 +1,53 @@
+cabal-version: 3.0
+name: workflow-server
+version: 0.1.0.0
+build-type: Simple
+license: NONE
+
+flag verbose
+  description: Print an extra summary
+  default: False
+  manual: True
+
+library
+  hs-source-dirs: src
+  default-language: Haskell2010
+  exposed-modules:
+    Workflow.Server.M01
+    Workflow.Server.M02
+    Workflow.Server.M03
+    Workflow.Server.M04
+    Workflow.Server.M05
+    Workflow.Server.M06
+    Workflow.Server.M07
+    Workflow.Server.M08
+    Workflow.Server.M09
+    Workflow.Server.M10
+    Workflow.Server.M11
+    Workflow.Server.M12
+    Workflow.Server.M13
+    Workflow.Server.M14
+    Workflow.Server.M15
+    Workflow.Server.M16
+    Workflow.Server.M17
+    Workflow.Server.M18
+    Workflow.Server.M19
+    Workflow.Server.M20
+  build-depends:
+    base >=4.20 && <5,
+    aeson,
+    containers,
+    lens,
+    text,
+    workflow-api
+
+executable workflow-server
+  main-is: Main.hs
+  hs-source-dirs: app
+  default-language: Haskell2010
+  if flag(verbose)
+    cpp-options: -DVERBOSE
+  build-depends:
+    base >=4.20 && <5,
+    text,
+    workflow-server

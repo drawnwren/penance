@@ -10,7 +10,7 @@ forAllSystems (
   let
     pkgs = pkgsFor.${system};
     benchmarkNixConfig = pkgs.writeTextDir "nix.conf" ''
-      experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix
+      experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin
     '';
     useBenchmarkNix = ''
       if [ -z "''${PENANCE_NIX_BIN:-}" ]; then
@@ -36,7 +36,7 @@ forAllSystems (
     };
     benchmarkFlake = "path:${benchmarkSource}";
     validationGhc = self.packages.${system}.penanceBenchShellGhc;
-    stackageValidationGhc = pkgs.haskell.compiler.ghc9103 or validationGhc;
+    stackageValidationGhc = pkgs.haskell.compiler.ghc9123 or validationGhc;
     validationGhcVersionParts = pkgs.lib.splitString "." validationGhc.version;
     validationCompiler = "ghc-${validationGhc.version}";
     validationCompilerNixName = "ghc${pkgs.lib.concatStrings (pkgs.lib.take 2 validationGhcVersionParts)}";
@@ -178,7 +178,7 @@ forAllSystems (
         mkdir -p "$out_root/logs"
 
         nix_common=(
-          --extra-experimental-features "nix-command flakes ca-derivations dynamic-derivations recursive-nix"
+          --extra-experimental-features "nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin"
           --option system-features "recursive-nix apple-virt benchmark big-parallel nixos-test"
         )
 
@@ -405,7 +405,7 @@ forAllSystems (
           printf '%s' "$1" | sed 's#[:/ ]#-#g'
         }
         bench_package_name="$(jq -r '.packages[0].name' "$scratch/tests/bench/vs-haskell-nix/project/penance.lock")"
-        bench_exe_component="$(jq -r '.packages[0].components[] | select(.kind == "executable") | .name' "$scratch/tests/bench/vs-haskell-nix/project/penance.lock")"
+        bench_exe_component="$(jq -r '.packages[0].components[] | .name | select(startswith("exe:"))' "$scratch/tests/bench/vs-haskell-nix/project/penance.lock")"
         bench_lib_drv="penance-$(sanitize_drv_name "$bench_package_name")-lib"
         bench_db_iface_drv="$bench_lib_drv-dbIface"
         bench_db_full_drv="$bench_lib_drv-dbFull"
@@ -501,6 +501,24 @@ forAllSystems (
           "$@"
       '';
     };
+    benchWorkflows = pkgs.writeShellApplication {
+      name = "bench-workflows";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.gnutar
+        pkgs.perl
+      ];
+      text = ''
+        ${useBenchmarkNix}
+        export PENANCE_REPO=''${PENANCE_REPO:-${benchmarkSource}}
+        exec ${../../scripts/bench-workflows.sh} "$@"
+      '';
+    };
     benchSurfaceParity = pkgs.writeShellApplication {
       name = "bench-surface-parity";
       text = ''
@@ -533,6 +551,7 @@ forAllSystems (
           --dynamic-probes-runner ${benchDynamicProbes}/bin/bench-dynamic-probes \
           --haskell-nix-baseline-runner ${benchHaskellNixBaseline}/bin/bench-haskell-nix-baseline \
           --rebuild-scenarios-runner ${benchRebuildScenarios}/bin/bench-rebuild-scenarios \
+          --workflows-runner ${benchWorkflows}/bin/bench-workflows \
           --surface-parity-runner ${benchSurfaceParity}/bin/bench-surface-parity \
           --legacy-runner ${benchVsHaskellNix}/bin/bench-vs-haskell-nix \
           --hackage-runner ${validateHackagePackage}/bin/validate-hackage-package \
@@ -571,6 +590,10 @@ forAllSystems (
     bench-rebuild-scenarios = {
       type = "app";
       program = "${benchRebuildScenarios}/bin/bench-rebuild-scenarios";
+    };
+    bench-workflows = {
+      type = "app";
+      program = "${benchWorkflows}/bin/bench-workflows";
     };
     bench-vs-haskell-nix = {
       type = "app";

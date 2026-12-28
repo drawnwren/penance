@@ -2,10 +2,18 @@ module Main (main) where
 
 import Control.Exception (bracket, try)
 import qualified Data.ByteString as BS
-import Data.List (isInfixOf, isPrefixOf)
+import Data.Functor.Identity (runIdentity)
+import Data.List (isInfixOf)
 import qualified Data.Map.Strict as Map
+import qualified Data.Set as Set
+import Distribution.PackageDescription.PrettyPrint (showGenericPackageDescription)
+import Distribution.Parsec (simpleParsec)
 import Distribution.Pretty (prettyShow)
-import Penance.Blake3 (hash, hashHex)
+import Distribution.Types.PackageName (mkPackageName)
+import Distribution.Version (anyVersion, earlierVersion, mkVersion)
+import Penance.Backpack (ComponentLinks (..), IncludeRename (..), Instantiation (..), componentLinks)
+import Penance.Blake3 (hashHex)
+import Penance.BoundRelaxation
 import Penance.CabalPlan
   ( ExternalUnit (..)
   , LocalComponentUnit (..)
@@ -19,6 +27,7 @@ import Penance.CabalProject
   , parseCabalProject
   , qualifyConstraintForAllScopes
   )
+import Penance.Component (LockComponent (..), LockComponentName (..), PackageLock (..), parsePackage)
 import Penance.Dyndrv
   ( DerivationSpec (..)
   , DrvPath
@@ -33,47 +42,32 @@ import Penance.Error (PenanceError (..))
 import Penance.GhcMakefile (ModuleDep (..), moduleGraphFromMakefile)
 import Penance.Json (Json (..), parseJson, renderJson, renderPrettyJson)
 import qualified Penance.Json as Json
-import Penance.LockLowerer (lowerLockInput)
 import Penance.ModulePlan (hasAnnPragma, languagePragmas, needsDbFullFor)
-import Penance.Repent.Project (matchGlob)
+import Penance.ProjectLowerer (lowerProject)
+import Penance.Repent.Project (matchGlob, readProjectPackages)
 import Penance.Repent.PackageSet
   ( PackageSet
   , decodePackageSet
   , extendPackageSetWithPlan
   , packageSetConstraints
+  , packageSetFromPlan
   , packageSetHash
   , packageSetNix
   )
+import Penance.Repent.Recipe (recipeHash)
 import Penance.Sha256 (nixBase32Sha256, renderNixBase32Sha256)
-import Penance.Skeleton
-  ( BackpackSkeleton (..)
-  , ExpectedOutputs (..)
-  , LocalComponent (..)
-  , LocalPackage (..)
-  , ProjectSkeleton (..)
-  , decodeProjectSkeleton
-  , encodeProjectSkeleton
-  , mkComponentId
-  , mkModuleName
-  , mkPkgName
-  , planCacheKeyFromDigest
-  , projectKeyFromDigest
-  )
 import Penance.Types
   ( CompilerId (..)
-  , ComponentKind (LibraryKind)
-  , Granularity (ComponentGranularity)
+  , IndexState (..)
   )
 import Penance.Utf8 (decodeUtf8, decodeUtf8Indexed, encodeUtf8)
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
-import Penance.WasmPlanner (normalizeProject)
 import Paths_penance_planner (getDataFileName)
-import System.Directory (getTemporaryDirectory, removeFile)
-import System.FilePath (replaceExtension)
+import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removeFile, removePathForcibly)
+import System.FilePath (replaceExtension, (</>))
 import System.IO (hClose, openTempFile)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit ((@?=), assertBool, assertFailure, testCase)
-import Test.Tasty.QuickCheck (testProperty)
 
 main :: IO ()
 main =
@@ -86,14 +80,14 @@ main =
         , pragmaTests
         , cabalProjectTests
         , repentProjectTests
-        , cabalConditionalTests
-        , normalizerCacheTests
+        , configuredPackageTests
+        , backpackTests
         , ghcMakefileTests
         , cabalPlanTests
         , packageSetTests
-        , lockLowererTests
+        , projectLowererTests
+        , boundRelaxationTests
         , dyndrvTests
-        , skeletonCodecTests
         ]
     )
 
@@ -142,6 +136,9 @@ jsonTests =
           @?= Right (JsonArray [JsonNumber "-12.5e+3", JsonNumber "0", JsonNumber "1E-2"])
     , testCase "rejects malformed numbers and keywords" $
         mapM_ assertRejected ["01", "1.", "1e", "-", "trueValue", "nul"]
+    , testCase "rejects trailing commas but accepts empty containers" $ do
+        mapM_ assertRejected ["[1,]", "[,]", "{\"a\":1,}", "{,}"]
+        parseJson "[ [ ], { } ]" @?= Right (JsonArray [JsonArray [], JsonObject []])
     , testCase "round trips escaped strings" $
         let value = Json.object [("value", Json.string "line\n\x03bb")]
          in parseJson (renderJson value) @?= Right value
@@ -205,6 +202,27 @@ pragmaTests =
 
 cabalProjectTests :: TestTree
 cabalProjectTests =
+  testGroup
+    "cabal.project"
+    [ projectFieldsTest
+    , testCase "constraints without spaces are scoped by package name" $ do
+        qualifyConstraintForAllScopes "text==2.1.2" @?= "any.text==2.1.2"
+        qualifyConstraintForAllScopes "text>=2.1&&<2.2" @?= "any.text>=2.1&&<2.2"
+        qualifyConstraintForAllScopes "setup.text==2.1.2" @?= "setup.text==2.1.2"
+        qualifyConstraintForAllScopes "foo:setup.text==2.1.2" @?= "foo:setup.text==2.1.2"
+    , testCase "colon-free sections are skipped without losing later fields" $
+        projectPackages
+          <$> parseCabalProject
+            "package foo\n  flags: +bar\nprogram-options\n  ghc-options: -Wall\npackages: app\n"
+            @?= Right ["app"]
+    , testCase "only whole-line comments are stripped" $
+        projectConstraints
+          <$> parseCabalProject "  -- note\npackages: .\nconstraints: foo --bar\n"
+            @?= Right ["foo --bar"]
+    ]
+
+projectFieldsTest :: TestTree
+projectFieldsTest =
   testCase "shared project parser retains packages, index state, and solver constraints" $
     case parseCabalProject projectText of
       Left err -> assertFailure err
@@ -242,116 +260,82 @@ repentProjectTests =
     matchGlob "pkg-?.cabal" "pkg-a.cabal" @?= True
     matchGlob "pkg-?.cabal" "pkg-long.cabal" @?= False
 
-cabalConditionalTests :: TestTree
-cabalConditionalTests =
-  testCase "normalizer rejects unresolved Cabal conditionals" $
-    case normalizeProject conditionalInput of
-      Left err -> assertBool err ("conditionals" `isInfixOf` err)
-      Right output -> assertFailure ("conditional stanza was accepted: " ++ output)
+configuredPackageTests :: TestTree
+configuredPackageTests =
+  testCase "lock components follow the solved flags and platform" $ do
+    planText <- readUtf8File =<< getDataFileName "test/data/plan.json"
+    let withFlag enabled =
+          replaceAll
+            "\"id\": \"real-plan-fixture-0.1.0.0-inplace\","
+            ("\"id\": \"real-plan-fixture-0.1.0.0-inplace\", \"flags\": {\"extra\": " ++ enabled ++ "},")
+            planText
+    modulesFor (withFlag "true") >>= (@?= ["Base", "Extra", "NotWindows"])
+    modulesFor (withFlag "false") >>= (@?= ["Base", "NotWindows"])
+  where
+    compiler = CompilerId "ghc-9.0.2"
+    modulesFor planText = do
+      plan <- either assertFailure pure (decodeResolvedPlan compiler planText)
+      temporary <- getTemporaryDirectory
+      let root = temporary </> "penance-configured-package"
+      bracket (createDirectoryIfMissing True root) (const (removePathForcibly root)) $ \_ -> do
+        writeUtf8File (root </> "cabal.project") "packages: .\n"
+        writeUtf8File (root </> "fixture.cabal") $
+          unlines
+            [ "cabal-version: 3.0"
+            , "name: real-plan-fixture"
+            , "version: 0.1.0.0"
+            , "flag extra"
+            , "  default: False"
+            , "library"
+            , "  exposed-modules: Base"
+            , "  if flag(extra)"
+            , "    other-modules: Extra"
+            , "  if os(windows)"
+            , "    other-modules: Windows"
+            , "  else"
+            , "    other-modules: NotWindows"
+            , "executable skipped"
+            , "  main-is: Main.hs"
+            , "  buildable: False"
+            ]
+        packages <- readProjectPackages compiler plan root
+        pure (concatMap lockComponentModules (concatMap lockComponents packages))
 
-normalizerCacheTests :: TestTree
-normalizerCacheTests =
+backpackTests :: TestTree
+backpackTests =
   testGroup
-    "normalizer cache cutoff"
-    [ testCase "body/source digest and Cabal formatting edits preserve semantic output" $ do
-        baseline <- normalizeOrFail (normalizerInput '1' normalizedCabal)
-        bodyEdit <- normalizeOrFail (normalizerInput '2' formattedCabal)
-        bodyEdit @?= baseline
-    , testCase "semantic Cabal edits change normalized output" $ do
-        baseline <- normalizeOrFail (normalizerInput '1' normalizedCabal)
-        semanticEdit <- normalizeOrFail (normalizerInput '2' semanticCabal)
-        assertBool "semantic edit unexpectedly preserved normalized output" (semanticEdit /= baseline)
+    "Backpack instantiations"
+    [ testCase "each program gets the unit Cabal planned for its implementation" $ do
+        links <- traverse (traverse (either assertFailure pure)) =<< linksFor "accepted" id
+        [ (name, map instantiationUnitId (linkInstantiations link), concatMap renameModules (linkRenames link))
+          | (name, link) <- links
+          , not (null (linkInstantiations link))
+          ]
+          @?= [ ("exe:list-user", ["backpack-multi-instance-0.1.0.0-inplace+BuuYa74wNjX6tJ7cFdiQHB"], [("Impl.ListMap", "Data.MyAbstractMap")])
+              , ("exe:tagged-user", ["backpack-multi-instance-0.1.0.0-inplace+YGumknq2934iWM4UyEEtP"], [("Impl.TaggedMap", "Data.MyAbstractMap")])
+              ]
+    , testCase "a signature without an implementation is rejected" $ do
+        links <- linksFor "rejected" (replaceAll "Impl.ListMap as Data.MyAbstractMap" "Impl.ListMap as Other.Name")
+        case lookup "exe:list-user" links of
+          Just (Left message) -> assertBool message ("no local dependency implements" `isInfixOf` message)
+          _ -> assertFailure "missing implementation was accepted"
     ]
   where
-    normalizeOrFail input =
-      case normalizeProject input of
-        Left err -> assertFailure err >> pure ""
-        Right output -> pure output
-
-normalizerInput :: Char -> String -> String
-normalizerInput digest cabalText =
-  renderJson . Json.object $
-    [ ("srcTreeDigest", Json.string ("blake3:" ++ replicate 64 digest))
-    , ("compiler", Json.string "ghc-9.10.2")
-    , ("indexState", Json.string "2026-02-01T00:00:00Z")
-    , ("cabalProjectText", Json.string "packages: .\n")
-    , ( "localPackageManifests"
-      , Json.array
-          [ Json.object
-              [ ("path", Json.string ".")
-              , ("cabalText", Json.string cabalText)
-              ]
+    linksFor label edit = do
+      planText <- readUtf8File =<< getDataFileName "test/data/backpack/plan.json"
+      cabalText <- readUtf8File =<< getDataFileName "test/data/backpack/backpack-multi-instance.cabal"
+      let compiler = CompilerId "ghc-9.10.2"
+      plan <- either assertFailure pure (decodeResolvedPlan compiler planText)
+      temporary <- getTemporaryDirectory
+      let root = temporary </> ("penance-backpack-" ++ label)
+      bracket (createDirectoryIfMissing True root) (const (removePathForcibly root)) $ \_ -> do
+        writeUtf8File (root </> "cabal.project") "packages: .\n"
+        writeUtf8File (root </> "backpack-multi-instance.cabal") (edit cabalText)
+        packages <- readProjectPackages compiler plan root
+        pure
+          [ (renderLockComponentName (lockComponentName component), componentLinks plan packages component)
+          | component <- concatMap lockComponents packages
           ]
-      )
-    , ("flags", Json.object [])
-    , ("materializationMode", Json.string "dynamic")
-    , ("granularity", Json.string "component")
-    ]
-
-normalizedCabal :: String
-normalizedCabal =
-  unlines
-    [ "cabal-version: 3.8"
-    , "name: cache-cutoff"
-    , "version: 0.1.0.0"
-    , "license: NONE"
-    , "library"
-    , "  exposed-modules: Cache.Cutoff"
-    , "  hs-source-dirs: src"
-    , "  build-depends: base >=4.20 && <5"
-    ]
-
-formattedCabal :: String
-formattedCabal =
-  unlines
-    [ "-- formatting-only edit"
-    , "cabal-version: 3.8"
-    , "name: cache-cutoff"
-    , "version: 0.1.0.0"
-    , "license: NONE"
-    , ""
-    , "library"
-    , "    exposed-modules:   Cache.Cutoff"
-    , "    hs-source-dirs: src"
-    , "    build-depends: base >=4.20 && <5"
-    ]
-
-semanticCabal :: String
-semanticCabal = replaceAll "Cache.Cutoff\n" "Cache.Cutoff, Cache.Extra\n" normalizedCabal
-
-conditionalInput :: String
-conditionalInput =
-  renderJson . Json.object $
-    [ ("srcTreeDigest", Json.string ("blake3:" ++ replicate 64 '0'))
-    , ("compiler", Json.string "ghc-9.10.2")
-    , ("indexState", Json.string "2026-02-01T00:00:00Z")
-    , ("cabalProjectText", Json.string "packages: .")
-    , ( "localPackageManifests"
-      , Json.array
-          [ Json.object
-              [ ("path", Json.string ".")
-              , ( "cabalText"
-                , Json.string
-                    ( unlines
-                        [ "cabal-version: 3.8"
-                        , "name: conditional"
-                        , "version: 0.1.0.0"
-                        , "flag extra"
-                        , "  default: False"
-                        , "library"
-                        , "  exposed-modules: Base"
-                        , "  if flag(extra)"
-                        , "    other-modules: Extra"
-                        ]
-                    )
-                )
-              ]
-          ]
-      )
-    , ("flags", Json.object [])
-    , ("materializationMode", Json.string "dynamic")
-    , ("granularity", Json.string "component")
-    ]
 
 ghcMakefileTests :: TestTree
 ghcMakefileTests =
@@ -442,27 +426,195 @@ cabalPlanTests =
             externalUnitComponent toolUnit @?= Just "exe:hsc2hs"
           _ -> assertFailure "fixture unexpectedly decoded without exactly one hsc2hs unit"
 
-lockLowererTests :: TestTree
-lockLowererTests =
+projectLowererTests :: TestTree
+projectLowererTests =
   testGroup
-    "lock lowerer"
-    [ testCase "sorts schema-2 external units canonically" $
-        lowerLockInput (renderJson (lowererInput [bootUnit "unit-b" [], bootUnit "unit-a" []]))
-          @?= Right (renderJson expected)
+    "project lowerer"
+    [ testCase "reads component details from the .cabal file" $ do
+        project <- either assertFailure pure (lower sources (lockWith [solvedLibrary]))
+        let rendered = renderJson project
+        mapM_
+          (\expected -> assertBool rendered (expected `isInfixOf` rendered))
+          [ "\"modules\":[\"Base\",\"NotWindows\"]"
+          , "\"ghcOptions\":[\"-fno-code\"]"
+          , "\"cppOptions\":[\"-DDEMO\"]"
+          , "\"defaultLanguage\":\"GHC2021\""
+          , "\"needsFullDb\":false"
+          ]
+    , testCase "solved flags select conditional modules" $ do
+        let flagged = replaceAll "\"flags\":{}" "\"flags\":{\"extra\":true}" (renderJson (lockWith [solvedLibrary]))
+        project <- either assertFailure pure (parseJson flagged >>= lower sources)
+        assertBool (renderJson project) ("[\"Base\",\"Extra\",\"NotWindows\"]" `isInfixOf` renderJson project)
+    , testCase "finds Template Haskell in module sources" $ do
+        let withTh = Map.insert "src/Base.hs" "{-# LANGUAGE CPP, TemplateHaskell #-}\nmodule Base where\n" sources
+        project <- either assertFailure pure (lower withTh (lockWith [solvedLibrary]))
+        assertBool (renderJson project) ("\"needsFullDb\":true" `isInfixOf` renderJson project)
+    , testCase "adding a module needs no new solve" $ do
+        let edited = Map.adjust (replaceAll "Base\n" "Base, Added\n") "demo.cabal" sources
+        project <- either assertFailure pure (lower edited (lockWith [solvedLibrary]))
+        assertBool (renderJson project) ("\"Added\"" `isInfixOf` renderJson project)
+    , testCase "changed dependencies need a new solve" $
+        rejects "the dependencies of `lib`" $
+          lower (Map.adjust (replaceAll "base >=4" "base >=4, text") "demo.cabal" sources) (lockWith [solvedLibrary])
+    , testCase "changed components need a new solve" $
+        rejects "the set of components" (lower sources (lockWith []))
+    , testCase "a changed version needs a new solve" $
+        rejects "the package name or version" $
+          lower (Map.adjust (replaceAll "version: 1\n" "version: 2\n") "demo.cabal" sources) (lockWith [solvedLibrary])
+    , testCase "changed allow-newer entries need a new solve" $ do
+        let project entries = Map.insert "cabal.project" ("packages: .\n" ++ entries) sources
+            relaxed = Json.object [("allowNewer", Json.stringArray ["a:b"])]
+            locked = replaceAll "\"compiler\"" (init (drop 1 (renderJson relaxed)) ++ ",\"compiler\"") (renderJson (lockWith [solvedLibrary]))
+        rejects "allow-newer" (lower (project "allow-newer: a:b\n") (lockWith [solvedLibrary]))
+        rejects "allow-newer" (parseJson locked >>= lower (project ""))
+        either assertFailure (const (pure ())) (parseJson locked >>= lower (project "allow-newer: a:b, a:b\n"))
+    , testCase "splices run the declared packages, or any" $ do
+        let declaring value = Map.adjust (replaceAll "  build-depends:" ("  x-splice-depends: " ++ value ++ "\n  build-depends:")) "demo.cabal" sources
+            render value = either assertFailure (pure . renderJson) (lower (declaring value) (lockWith [solvedLibrary]))
+        undeclared <- either assertFailure (pure . renderJson) (lower sources (lockWith [solvedLibrary]))
+        assertBool undeclared (not ("spliceDepends" `isInfixOf` undeclared))
+        declared <- render "base, base"
+        assertBool declared ("\"spliceDepends\":[\"base\"]" `isInfixOf` declared)
+        rejects "`missing`, which is not in build-depends" (lower (declaring "base missing") (lockWith [solvedLibrary]))
+    , testCase "a missing .cabal file is an error" $
+        rejects "file not found" (lower Map.empty (lockWith [solvedLibrary]))
+    , testCase "older locks are refused" $
+        rejects "run `repent`" $
+          parseJson (replaceAll "penance/lock/3" "penance/lock/2" (renderJson (lockWith [solvedLibrary]))) >>= lower sources
+    , testCase "sorts external units" $ do
+        project <- either assertFailure pure (lower Map.empty (externalLock [bootUnit "unit-b" [], bootUnit "unit-a" []]))
+        assertBool (renderJson project) $
+          renderJson (Json.array [bootUnit "unit-a" [], bootUnit "unit-b" []]) `isInfixOf` renderJson project
     , testCase "rejects dangling unit-id edges" $
-        case lowerLockInput (renderJson (lowererInput [bootUnit "unit-a" ["missing-unit"]])) of
-          Left message -> assertBool message ("missing-unit" `isInfixOf` message)
-          Right output -> assertFailure ("dangling edge unexpectedly lowered: " ++ output)
+        rejects "missing-unit" (lower Map.empty (externalLock [bootUnit "unit-a" ["missing-unit"]]))
+    , testCase "rejects duplicate units" $
+        rejects "duplicate" (lower Map.empty (externalLock [bootUnit "unit-a" [], bootUnit "unit-a" []]))
     ]
   where
-    expected =
+    lower files = runIdentity . lowerProject (\path -> pure (BS.pack . encodeUtf8 <$> Map.lookup path files))
+    rejects expected result =
+      case result of
+        Left message -> assertBool message (expected `isInfixOf` message)
+        Right project -> assertFailure ("unexpectedly lowered: " ++ renderJson project)
+    externalLock units = lockFields [] units
+    lockWith components =
+      lockFields
+        [ Json.object
+            [ ("name", Json.string "demo")
+            , ("version", Json.string "1")
+            , ("path", Json.string ".")
+            , ("cabalFile", Json.string "demo.cabal")
+            , ("flags", Json.object [])
+            , ("components", Json.array components)
+            ]
+        ]
+        [bootUnit "base-4" []]
+    lockFields packages units =
       Json.object
-        [ ("schema", Json.string "penance/lowered-lock/2")
+        [ ("schema", Json.string "penance/lock/3")
         , ("compiler", Json.string "ghc-9.10.2")
         , ("indexState", Json.string "2026-04-01T00:00:00Z")
-        , ("packages", Json.array [])
-        , ("externalUnits", Json.array [bootUnit "unit-a" [], bootUnit "unit-b" []])
+        , ("platform", Json.object [("arch", Json.string "x86_64"), ("os", Json.string "linux")])
+        , ("packages", Json.array packages)
+        , ("instantiatedUnits", Json.array [])
+        , ("externalUnits", Json.array units)
         ]
+    solvedLibrary =
+      Json.object
+        [ ("name", Json.string "lib")
+        , ("unitId", Json.string "demo-1-inplace")
+        , ("dependencies", Json.stringArray ["base >=4"])
+        , ("toolDependencies", Json.stringArray [])
+        , ("externalDepends", Json.stringArray ["base-4"])
+        , ("externalExeDepends", Json.stringArray [])
+        ]
+    sources =
+      Map.fromList
+        [ ("src/Base.hs", "module Base where\n")
+        , ( "demo.cabal"
+          , unlines
+              [ "cabal-version: 3.8"
+              , "name: demo"
+              , "version: 1"
+              , "flag extra"
+              , "  default: False"
+              , "library"
+              , "  exposed-modules: Base"
+              , "  hs-source-dirs: src"
+              , "  build-depends: base >=4"
+              , "  default-language: GHC2021"
+              , "  ghc-options: -fno-code"
+              , "  cpp-options: -DDEMO"
+              , "  if flag(extra)"
+              , "    other-modules: Extra"
+              , "  if os(windows)"
+              , "    other-modules: Windows"
+              , "  else"
+              , "    other-modules: NotWindows"
+              ]
+          )
+        ]
+
+boundRelaxationTests :: TestTree
+boundRelaxationTests =
+  testGroup
+    "bound relaxation"
+    [ testCase "reads scoped entries in any order, once each" $
+        fmap (map renderAllowNewer . projectAllowNewer) (parseCabalProject "packages: .\nallow-newer:\n  b:x,\n  a-1.2:y,\n  b:x\nallow-newer: a:z\n")
+          @?= Right ["a:z", "a-1.2:y", "b:x"]
+    , testCase "none is Cabal's default" $
+        fmap projectAllowNewer (parseCabalProject "packages: .\nallow-newer: none\nallow-older: none\n") @?= Right []
+    , testGroup
+        "refuses wider scopes, naming the line"
+        [ testCase entry $ rejects ["line 4", entry] (parseCabalProject ("packages: .\nallow-newer:\n  a:b,\n  " ++ entry ++ "\n"))
+        | entry <- ["all", "deepseq", "*:deepseq", "records-sop:*", "records-sop:^deepseq"]
+        ]
+    , testCase "refuses allow-older" $
+        rejects ["line 2", "allow-older"] (parseCabalProject "packages: .\nallow-older: a:b\n")
+    , testCase "drops only the named upper bounds" $ do
+        generic <- package
+        let ranges = map fst (upperBoundsOn deepseq generic)
+        map prettyShow ranges @?= [">=1.3 && <1.5", ">=1.4 && <1.5"]
+        relaxed <- either assertFailure pure (relaxBounds [(deepseq, ranges)] generic)
+        upperBoundsOn deepseq relaxed @?= []
+        let printed = showGenericPackageDescription relaxed
+        mapM_
+          (\expected -> assertBool printed (expected `isInfixOf` printed))
+          ["deepseq >=1.3", "deepseq >=1.4", "ghc-prim >=0.5 && <0.11"]
+    , testCase "refuses bounds other than the locked ones" $ do
+        generic <- package
+        rejects ["deepseq", "<1.4", "<1.5"] (relaxBounds [(deepseq, take 1 (parsedRanges "<1.4"))] generic)
+    , testCase "recipes without relaxations keep their hash" $
+        recipeHash [("x", True)] [] @?= take 12 (hashHex (renderJson (Json.object [("x", Json.bool True)])))
+    , testCase "different relaxations give different recipes" $ do
+        let bound version = RelaxedBound deepseq (mkVersion version) [(earlierVersion (mkVersion version), anyVersion)]
+            hashes = map (recipeHash []) [[], [bound [1, 5]], [bound [1, 6]]]
+        length (Set.fromList hashes) @?= 3
+    ]
+  where
+    deepseq = mkPackageName "deepseq"
+    parsedRanges = maybe [] pure . simpleParsec
+    rejects expected result =
+      case result of
+        Left message -> mapM_ (\part -> assertBool message (part `isInfixOf` message)) (expected :: [String])
+        Right _ -> assertFailure "unexpectedly accepted"
+    package =
+      either assertFailure pure . parsePackage . BS.pack . encodeUtf8 $
+        unlines
+          [ "cabal-version: 2.0"
+          , "name: demo"
+          , "version: 1"
+          , "build-type: Simple"
+          , "library"
+          , "  exposed-modules: Demo"
+          , "  default-language: Haskell2010"
+          , "  build-depends: base, deepseq >=1.3 && <1.5, ghc-prim >=0.5 && <0.11"
+          , "test-suite examples"
+          , "  type: exitcode-stdio-1.0"
+          , "  main-is: Main.hs"
+          , "  default-language: Haskell2010"
+          , "  build-depends: base, deepseq >=1.4 && <1.5"
+          ]
 
 packageSetTests :: TestTree
 packageSetTests =
@@ -471,7 +623,7 @@ packageSetTests =
     [ testCase "canonical hash matches pure Nix" $ do
         packageSet <- readPackageSetFixture
         packageSetHash packageSet
-          @?= "sha256:aea907fe68b908e246ce8fc47987a1bb72ccfafe2a186b90d2fdb8a346bc41c6"
+          @?= "sha256:735e28f198652f2338e0f870c16e051de08d4ab4badd0e03ca78c93b619bb9c2"
         packageSetConstraints packageSet @?= ["any.StateVar==1.2.2"]
         assertBool "generated package set is not Nix" ("\"StateVar\" =" `isInfixOf` packageSetNix packageSet)
     , testCase "rejects a recipe whose flag hash does not match its flags" $ do
@@ -484,6 +636,12 @@ packageSetTests =
         extended <- either assertFailure pure (extendPackageSetWithPlan packageSet plan)
         packageSetConstraints extended
           @?= ["any.StateVar==1.2.2", "any.hsc2hs==0.68.10"]
+    , testCase "units of one package share a recipe" $ do
+        plan <- readPlanFixture
+        let duplicated = plan {resolvedExternalUnits = concatMap (replicate 2) (resolvedExternalUnits plan)}
+        case packageSetFromPlan (CompilerId "ghc-9.0.2") (IndexState "2026-02-01T00:00:00Z") Nothing duplicated of
+          Left message -> assertFailure message
+          Right packageSet -> packageSetConstraints packageSet @?= ["any.hsc2hs==0.68.10"]
     ]
 
 readPackageSetFixture :: IO PackageSet
@@ -493,7 +651,7 @@ packageSetEvaluation :: String
 packageSetEvaluation =
   renderJson $
     Json.object
-      [ ("compiler", Json.string "ghc-9.10.2")
+      [ ("compiler", Json.string "ghc-9.12.3")
       , ("indexState", Json.string "2026-02-01T00:00:00Z")
       , ( "packages"
         , Json.object
@@ -527,7 +685,7 @@ packageSetEvaluation =
             ]
         )
       , ("schema", Json.string "penance/package-set/2")
-      , ("stackage", Json.string "lts-24.41")
+      , ("stackage", Json.string "nightly-2026-03-27")
       ]
 
 readPlanFixture :: IO ResolvedPlan
@@ -535,21 +693,6 @@ readPlanFixture = do
   path <- getDataFileName "test/data/plan.json"
   contents <- readUtf8File path
   either assertFailure pure (decodeResolvedPlan (CompilerId "ghc-9.0.2") contents)
-
-lowererInput :: [Json] -> Json
-lowererInput units =
-  Json.object
-    [ ("operation", Json.string "lower-lock")
-    , ( "lock"
-      , Json.object
-          [ ("schema", Json.string "penance/lock/2")
-          , ("compiler", Json.string "ghc-9.10.2")
-          , ("indexState", Json.string "2026-04-01T00:00:00Z")
-          , ("packages", Json.array [])
-          , ("externalUnits", Json.array units)
-          ]
-      )
-    ]
 
 bootUnit :: String -> [String] -> Json
 bootUnit unitId dependencies =
@@ -628,51 +771,6 @@ withDyndrvPaths action =
   of
     (Right drvA, Right drvB, Right source) -> action drvA drvB source
     values -> assertFailure ("typed path fixture failed to parse: " ++ show values)
-
-skeletonCodecTests :: TestTree
-skeletonCodecTests =
-  testProperty "ProjectSkeleton codec round trip" $ \projectKeyValue packageNameValue modules ->
-    case
-      ( mkPkgName ("pkg-" ++ filter (/= '\0') packageNameValue)
-      , mkComponentId "lib"
-      , traverse (mkModuleName . ("M" ++) . filter (/= '\0')) modules
-      )
-    of
-      (Right parsedPackageName, Right parsedComponentName, Right parsedModules) ->
-        let component =
-              LocalComponent
-                { componentName = parsedComponentName
-                , componentKind = LibraryKind
-                , componentProvidedModules = parsedModules
-                , componentSignatures = []
-                , componentRequiredSignatures = []
-                , componentMixins = []
-                , componentReexportedModules = []
-                }
-            package =
-              LocalPackage
-                { packageName = parsedPackageName
-                , packageVersion = "0.1.0.0"
-                , packageComponents = [parsedComponentName]
-                , packageComponentDetails = [component]
-                , packageSignatures = []
-                , packageRequiredSignatures = []
-                , packageProvidedModules = parsedModules
-                }
-            skeleton =
-              ProjectSkeleton
-                { skeletonPath = "/source"
-                , projectKey = projectKeyFromDigest (hash projectKeyValue)
-                , localPackages = [package]
-                , sourceRepos = []
-                , planCacheKey = planCacheKeyFromDigest (hash "cache")
-                , plannerDrvInputs = []
-                , granularity = ComponentGranularity
-                , backpack = BackpackSkeleton [] []
-                , expectedOutputs = ExpectedOutputs True True True
-                }
-         in decodeProjectSkeleton "/source" (encodeProjectSkeleton skeleton) == Right skeleton
-      _ -> False
 
 withTempContents :: String -> (FilePath -> IO a) -> IO a
 withTempContents = withTempNamedContents "penance-ghc-makefile.mk"

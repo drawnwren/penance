@@ -1,0 +1,52 @@
+cabal-version: 3.0
+name: workflow-domain
+version: 0.1.0.0
+build-type: Simple
+license: NONE
+
+library
+  hs-source-dirs: src
+  default-language: Haskell2010
+  exposed-modules:
+    Workflow.Domain.M01
+    Workflow.Domain.M02
+    Workflow.Domain.M03
+    Workflow.Domain.M04
+    Workflow.Domain.M05
+    Workflow.Domain.M06
+    Workflow.Domain.M07
+    Workflow.Domain.M08
+    Workflow.Domain.M09
+    Workflow.Domain.M10
+    Workflow.Domain.M11
+    Workflow.Domain.M12
+    Workflow.Domain.M13
+    Workflow.Domain.M14
+    Workflow.Domain.M15
+    Workflow.Domain.M16
+    Workflow.Domain.M17
+    Workflow.Domain.M18
+    Workflow.Domain.M19
+    Workflow.Domain.M20
+    Workflow.Domain.M21
+    Workflow.Domain.M22
+    Workflow.Domain.M23
+    Workflow.Domain.M24
+    Workflow.Domain.M25
+    Workflow.Domain.M26
+    Workflow.Domain.M27
+    Workflow.Domain.M28
+    Workflow.Domain.M29
+    Workflow.Domain.M30
+    Workflow.Domain.M31
+    Workflow.Domain.M32
+    Workflow.Domain.M33
+    Workflow.Domain.M34
+    Workflow.Domain.M35
+  build-depends:
+    base >=4.20 && <5,
+    aeson,
+    containers,
+    lens,
+    text,
+    workflow-core

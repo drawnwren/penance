@@ -44,7 +44,7 @@ data Row = Row
   , rowRebuildEventNames :: [String]
   , rowExpectedMaxRebuildEvents :: Maybe Int
   , rowAllowRebuildFailure :: Bool
-  , rowSpeedGate :: Bool
+  , rowComparable :: Bool
   }
   deriving (Eq, Show)
 

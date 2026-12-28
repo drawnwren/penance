@@ -124,7 +124,6 @@ forAllSystems (
       sharedPackageSetProject.packages.lock-external.externalUnits.${sharedStateVarInternalUnit.unitId};
   in
   {
-    ghc-wasm-planner = self.packages.${system}.plannerNormalizerNative;
     penance-tests =
       pkgs.runCommand "penance-tests-check"
         {
@@ -133,9 +132,7 @@ forAllSystems (
         ''
           logs=${self.packages.${system}.plannerBin}/share/penance-tests
           test -f "$logs/penance-planner-0.1.0.0-penance-tests.log"
-          test -f "$logs/penance-planner-0.1.0.0-wasm-planner-tests.log"
           grep -Eq 'All [0-9]+ tests passed' "$logs/penance-planner-0.1.0.0-penance-tests.log"
-          grep -q 'penance-wasm-planner: tests passed' "$logs/penance-planner-0.1.0.0-wasm-planner-tests.log"
           touch "$out"
         '';
     first-lock-shell =
@@ -143,14 +140,24 @@ forAllSystems (
         args = {
           src = ../../tests/fixtures/simple-lib;
           lockFile = "absent.lock";
-          compiler = "ghc-9.10.3";
+          compiler = "ghc-9.12.3";
           index-state = "2026-04-01T00:00:00Z";
         };
         project = self.lib.${system}.penanceProject;
         unlocked = project (args // { includeRepent = true; });
         shell = unlocked.devShells.default;
         locked = project { inherit (args) src; };
+        tooOld =
+          builtins.tryEval
+            (project (
+              args
+              // {
+                compiler = "ghc-9.10.3";
+                includeRepent = true;
+              }
+            )).devShells.default.drvPath;
       in
+      assert !tooOld.success;
       assert (project args).devShells == { };
       assert unlocked.devShells.packages == { };
       assert !unlocked.capabilities.lockEvaluation;
@@ -158,7 +165,12 @@ forAllSystems (
       assert locked.devShells.default ? PENANCE_LOCK_SCHEMA;
       pkgs.runCommand "penance-first-lock-shell"
         {
-          inherit (shell) nativeBuildInputs PENANCE_COMPILER PENANCE_GHC_PKG PENANCE_INDEX_STATE;
+          inherit (shell)
+            nativeBuildInputs
+            PENANCE_COMPILER
+            PENANCE_GHC_PKG
+            PENANCE_INDEX_STATE
+            ;
           inherit (pkgs) jq;
         }
         ''
@@ -196,6 +208,50 @@ forAllSystems (
             ${nullMainLibraryExecutable.compile}/metadata.json
           touch "$out"
         '';
+    allow-newer = import ./allow-newer.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+      inherit (self.packages.${system}) repent;
+    };
+    incremental = import ./incremental.nix {
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+    };
+    "incremental-9_14" = import ./incremental.nix {
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+      lockFile = "penance-9.14.lock";
+    };
+    splice-depends = import ./splice-depends.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+    };
+    "splice-depends-9_14" = import ./splice-depends.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+      lockFile = "penance-9.14.lock";
+    };
+    native-name-collision =
+      let
+        src = ../../tests/fixtures/native-name-collision;
+        haskellPackages = pkgs.haskell.packages.ghc9123;
+        project = self.lib.${system}.penanceProject {
+          inherit src;
+          hackageNix = src + "/nix/penance-hackage";
+          nativeBuildInputs = [ pkgs.pkg-config ];
+        };
+      in
+      # Both native libraries must really be shadowed for this to prove anything.
+      assert haskellPackages ? libpq && haskellPackages ? zlib;
+      pkgs.runCommand "penance-native-name-collision-proof" { } ''
+        test "$(${
+          project.packages.native-name-collision.components."exe:native-name-collision"
+        }/bin/native-name-collision)" = "round trip"
+        touch "$out"
+      '';
     shared-package-set =
       assert !corruptedSharedPackageSetEvaluation.success;
       assert
@@ -279,82 +335,24 @@ forAllSystems (
           ];
         }
         ''
-          built=${self.packages.${system}.ghcWasmIfaceCanonicalizerBuilt}/libexec/penance-iface-canon.wasm
-          cmp ${../iface-canonicalizer.wasm} "$built"
+          built=${self.packages.${system}.ghcWasmIfaceCanonicalizerBuilt}
+          for committed in ${../iface-canonicalizer-9.12.wasm} ${../iface-canonicalizer-9.14.wasm}; do
+            name="$(basename "$committed" | cut -d- -f2-)"
+            cmp "$committed" "$built/$name"
 
-          cp "$built" corrupt.wasm
-          chmod u+w corrupt.wasm
-          printf '\\000' | dd of=corrupt.wasm bs=1 seek=1 count=1 conv=notrunc status=none
-          if cmp -s ${../iface-canonicalizer.wasm} corrupt.wasm; then
-            echo "corrupted interface canonicalizer unexpectedly matched the committed artifact" >&2
-            exit 1
-          fi
+            cp "$built/$name" corrupt.wasm
+            chmod u+w corrupt.wasm
+            printf '\\000' | dd of=corrupt.wasm bs=1 seek=1 count=1 conv=notrunc status=none
+            if cmp -s "$committed" corrupt.wasm; then
+              echo "corrupted $name unexpectedly matched the committed artifact" >&2
+              exit 1
+            fi
+          done
 
           touch "$out"
         '';
+    parallel-determinism-proof = self.packages.${system}.penanceParallelDeterminismProof;
     ghc-wasm-iface-canonicalizer-proof = self.packages.${system}.penanceIfaceCanonicalizerProof;
-    simple-lib-component = self.packages.${system}.simpleLibComponent;
-    backpack-signatures-module = self.packages.${system}.backpackSignaturesModule;
-    backpack-multi-instance-module = self.packages.${system}.backpackMultiInstanceModule;
-    graph-plan-prototype =
-      pkgs.runCommand "penance-graph-plan-prototype-check"
-        {
-          nativeBuildInputs = [ pkgs.jq ];
-        }
-        ''
-          fixture=${self.packages.${system}.backpackMultiInstanceModule}
-
-          test -f "$fixture/graph-plan.json"
-          for root in $(${pkgs.jq}/bin/jq -r '.rootFiles[]' "$fixture/graph-plan.json"); do
-            test -f "$fixture/$root"
-          done
-
-          ${pkgs.jq}/bin/jq -e '
-            .kind == "graphPlan"
-            and .status == "planned"
-            and .rootFiles.packageGraph == "packages/package-graph.json"
-            and (.packages | length) == 1
-            and (.components | length) == 5
-            and (.modules | length) == 5
-            and (.backpack | length) == 4
-          ' "$fixture/graph-plan.json" >/dev/null
-
-          ${pkgs.jq}/bin/jq -e '
-            .packages[0].package == "backpack-multi-instance"
-            and (.packages[0].components | length) == 5
-            and ([.packages[0].components[].component] | sort) == [
-              "exe:list-user",
-              "exe:tagged-user",
-              "lib",
-              "lib:list-map",
-              "lib:tagged-map"
-            ]
-            and .packages[0].signatures == ["Data.MyAbstractMap"]
-            and .packages[0].requiredSignatures == ["Data.MyAbstractMap"]
-          ' "$fixture/packages/package-graph.json" >/dev/null
-
-          ${pkgs.jq}/bin/jq -e '
-            [.expectedInstantiations[].holes."Data.MyAbstractMap"] | sort == [
-              "Impl.ListMap",
-              "Impl.TaggedMap"
-            ]
-          ' "$fixture/signatures/backpack-graph.json" >/dev/null
-
-          ${pkgs.jq}/bin/jq -e '
-            [.plannedDrvs[].kind] | sort == [
-              "instantiationDrv",
-              "instantiationDrv",
-              "signatureDrv",
-              "signatureTypecheckDrv"
-            ]
-          ' "$fixture/signatures/backpack-graph.json" >/dev/null
-
-          for drv in $(${pkgs.jq}/bin/jq -r '.packages[].drvPlan, .components[].drvPlan, .modules[].drvPlan, .backpack[].drvPlan' "$fixture/graph-plan.json"); do
-            test -f "$fixture/$drv"
-          done
-
-          touch "$out"
-        '';
     bench-surface-parity =
       pkgs.runCommand "penance-bench-surface-parity"
         {
@@ -366,7 +364,7 @@ forAllSystems (
         }
         ''
           mkdir -p "$out"
-          ${../../scripts/validate-surface-parity.sh} \
+          bash ${../../scripts/validate-surface-parity.sh} \
             ${self.packages.${system}.penanceBenchSurface} \
             ${self.packages.${system}.haskellNixBenchSurface} \
             ${../../tests/bench/vs-haskell-nix/project/penance-bench.cabal} \
@@ -391,6 +389,32 @@ forAllSystems (
             and all(.phases[]; (.penanceAttr != null and .haskellNixAttr != null))
             and all(.phases[]; [(.comparison // ""), (.penanceAttr // ""), (.haskellNixAttr // "")] | join(" ") | test("(?i)(proxy|placeholder|planned|surface)") | not)
           ' ${../../tests/architecture/phase-matrix.json} >/dev/null
+          touch "$out"
+        '';
+    # The workflow suite itself needs real builds; this keeps its script and its
+    # generated project honest on every CI run.
+    workflow-bench-static =
+      pkgs.runCommand "penance-workflow-bench-static"
+        {
+          nativeBuildInputs = [
+            pkgs.diffutils
+            pkgs.jq
+            pkgs.shellcheck
+            self.packages.${system}.penanceBenchShellGhc
+          ];
+        }
+        ''
+          shellcheck ${../../scripts/bench-workflows.sh}
+          bash ${../../scripts/bench-workflows.sh} --list >/dev/null
+
+          runghc ${../../tests/bench/workflows/Generate.hs} generated
+          for file in $(cd generated && find . -type f); do
+            cmp "generated/$file" "${../../tests/bench/workflows/project}/$file"
+          done
+          test "$(find generated -name '*.hs' | wc -l)" = \
+            "$(find ${../../tests/bench/workflows/project} -name '*.hs' | wc -l)"
+          jq -e '[.externalUnits[] | select(.source == "hackage")] | length >= 50' \
+            ${../../tests/bench/workflows/project/penance.lock} >/dev/null
           touch "$out"
         '';
     haskell-nix-baseline-static =
@@ -450,7 +474,9 @@ forAllSystems (
             "M2-lowerer-equality",
             "M3-cachix-realisation-anchor",
             "M4-dynamic-derivation-emission",
+            "M4-granularity-equivalence",
             "M4-hs-boot-th-classification",
+            "M4-hs-boot-th-proof",
             "M4-module-cutoff-30",
             "M5-backpack-dev-projection",
             "M5-backpack-rebuild-matrix",
@@ -467,8 +493,8 @@ forAllSystems (
             and ([.phases[].id] | sort) == ($expected | sort)
             and all(.phases[]; has("id") and has("milestone") and has("status") and has("required"))
             and all(.phases[]; .required == true)
-            and ([.phases[] | select(.status == "comparison").id] | sort) == ["M4-dynamic-derivation-emission", "M4-hs-boot-th-classification", "M4-module-cutoff-30"]
-            and ([.phases[] | select(.status == "proof").id] | sort) == ["M2-lowerer-equality"]
+            and ([.phases[] | select(.status == "comparison").id] | sort) == ["M4-hs-boot-th-classification", "M4-module-cutoff-30"]
+            and ([.phases[] | select(.status == "proof").id] | sort) == ["M2-lowerer-equality", "M4-dynamic-derivation-emission", "M4-granularity-equivalence", "M4-hs-boot-th-proof"]
             and all(.phases[]; .status == "failing" or .status == "proof" or .status == "comparison")
             and all(.phases[];
               if .status == "failing" then
@@ -496,6 +522,8 @@ forAllSystems (
           mkdir nix-conf
           touch nix-conf/nix.conf
           export NIX_CONF_DIR="$PWD/nix-conf"
+          # The sandbox of a multi-user Nix does not let the build create /nix/var.
+          export NIX_STATE_DIR="$PWD/nix-state" NIX_LOG_DIR="$PWD/nix-log"
 
           find ${../..} -type f -name '*.nix' -print0 | sort -z > nix-files
           xargs -0 -n1 nix-instantiate --parse < nix-files >/dev/null

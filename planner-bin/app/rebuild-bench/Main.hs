@@ -4,7 +4,7 @@ import Control.Exception (SomeException, throwIO, try)
 import Control.Applicative ((<|>))
 import Control.Monad (forM_, unless, when)
 import Data.List (dropWhileEnd, intercalate, isPrefixOf, isSuffixOf, nub, sort, (\\))
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.Time.Format (defaultTimeLocale, formatTime)
@@ -316,9 +316,8 @@ runScenarios options system logDir scenarios =
 
 runScenario :: Options -> String -> FilePath -> Scenario -> IO Row
 runScenario options system logDir scenario = do
-  overallStart <- nowMillis
   (root, repo) <- copyFlakeToTemp options scenario
-  result <- try (runScenarioInRepo overallStart repo) :: IO (Either SomeException Row)
+  result <- try (runScenarioInRepo repo) :: IO (Either SomeException Row)
   case result of
     Left exception -> do
       hPutStr stderr ("kept rebuild worktree after runner error: " ++ root ++ "\n")
@@ -329,7 +328,7 @@ runScenario options system logDir scenario = do
         else removePathForcibly root
       pure row
   where
-    runScenarioInRepo overallStart repo = do
+    runScenarioInRepo repo = do
       let ref = ".#packages." ++ system ++ "." ++ scenarioAttr scenario
           drvRef = ref ++ ".drvPath"
           plannerRef = ".#packages." ++ system ++ "." ++ dyndrvPlannerAttr (scenarioAttr scenario)
@@ -357,7 +356,11 @@ runScenario options system logDir scenario = do
           DyndrvBuildLog -> timedReadToLog repo baselinePlannerLog (optNixBin options) ["build", plannerRef, "--no-link", "--print-out-paths", "-L"]
       baseline <-
         case scenarioMode scenario of
-          DryRunDiff -> timedReadToLog repo baselineLog (optNixBin options) ["build", "--dry-run", ref, "-L"]
+          -- A no-op is two real builds: a dry run lists content-addressed
+          -- derivations as unbuilt even when nothing would run.
+          DryRunDiff
+            | scenarioEdit scenario == NoEdit -> timedReadToLog repo baselineLog (optNixBin options) ["build", ref, "--no-link", "-L"]
+            | otherwise -> timedReadToLog repo baselineLog (optNixBin options) ["build", "--dry-run", ref, "-L"]
           DyndrvBuildLog -> timedDyndrvRootBuild repo baselineLog (optNixBin options) baselinePlanner
       pathInfo <-
         case scenarioMode scenario of
@@ -371,24 +374,28 @@ runScenario options system logDir scenario = do
           DyndrvBuildLog -> timedReadToLog repo editedPlannerLog (optNixBin options) ["build", plannerRef, "--no-link", "--print-out-paths", "-L"]
       edited <-
         case scenarioMode scenario of
-          DryRunDiff -> timedReadToLog repo editedLog (optNixBin options) ["build", "--dry-run", ref, "-L"]
+          DryRunDiff
+            | scenarioEdit scenario == NoEdit -> timedReadToLog repo editedLog (optNixBin options) ["build", ref, "--no-link", "-L"]
+            | otherwise -> timedReadToLog repo editedLog (optNixBin options) ["build", "--dry-run", ref, "-L"]
           DyndrvBuildLog -> timedDyndrvRootBuild repo editedLog (optNixBin options) editedPlanner
-      overallEnd <- nowMillis
 
       let baselineDrvs = extractDrvPaths (crStdout baseline ++ "\n" ++ crStderr baseline)
           pathInfoDrvs = extractDrvPaths (crStdout pathInfo ++ "\n" ++ crStderr pathInfo)
           editedDrvs = extractDrvPaths (crStdout edited ++ "\n" ++ crStderr edited)
-          rebuiltDrvs = sort (editedDrvs \\ baselineDrvs)
+          rebuiltDrvs =
+            case scenarioEdit scenario of
+              NoEdit -> extractDrvPaths (unlines (filter ("building '" `isPrefixOf`) (lines (crStderr edited))))
+              ReplaceEdit {} -> sort (editedDrvs \\ baselineDrvs)
           editedEvents =
-            dyndrvBuildEvents
-              ( crStdout editedPlanner
+            dyndrvBuildEvents editedOutput
+          editedOutput =
+            crStdout editedPlanner
                   ++ "\n"
                   ++ crStderr editedPlanner
                   ++ "\n"
                   ++ crStdout edited
                   ++ "\n"
                   ++ crStderr edited
-              )
           (rebuiltNames, count) =
             case scenarioMode scenario of
               DryRunDiff -> (map drvName rebuiltDrvs, length rebuiltDrvs)
@@ -458,6 +465,7 @@ runScenario options system logDir scenario = do
                       [ "baseline build events ignored after warm-up"
                       , "edited build events " ++ show rebuiltNames
                       , "rebuilt events " ++ show count
+                      , "interface canonicalizer builds " ++ show (canonicalizerBuilds editedOutput)
                       ]
               )
           row =
@@ -474,7 +482,8 @@ runScenario options system logDir scenario = do
                     DyndrvBuildLog -> DyndrvBuildLogAction
               , rowStatus = benchmarkStatus
               , rowSupported = commandStatus == Nothing && editFailure == Nothing
-              , rowWallMs = overallEnd - overallStart
+              , -- Only what a developer waits for after the edit; setup is excluded.
+                rowWallMs = crWallMs editedEval + crWallMs editedPlanner + crWallMs edited
               , rowDrvPath = drvPath
               , rowOutPath = Nothing
               , rowClosureNarSize = 0
@@ -484,7 +493,7 @@ runScenario options system logDir scenario = do
               , rowRebuildEventNames = rebuiltNames
               , rowExpectedMaxRebuildEvents = scenarioExpectedMax scenario
               , rowAllowRebuildFailure = scenarioAllowRebuildFailure scenario
-              , rowSpeedGate = False
+              , rowComparable = False
               }
       pure row
 
@@ -717,6 +726,12 @@ dyndrvBuildEvent line
   | Just (_, source) <- splitOn "compiled penance-dyndrv-module " line = Just ("module:" ++ strip source)
   | Just _ <- splitOn "assembled penance-bench-dyndrv" line = Just "assemble"
   | otherwise = Nothing
+
+-- | Reported next to the exact event set, which names only planner, module
+-- compile and assemble steps.
+canonicalizerBuilds :: String -> Int
+canonicalizerBuilds =
+  length . filter (\line -> "building '" `isPrefixOf` line && isJust (splitOn "-penance-dyndrv-iface-" line)) . lines
 
 lineHasPlannerBuild :: String -> Bool
 lineHasPlannerBuild line =

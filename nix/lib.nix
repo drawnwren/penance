@@ -8,15 +8,9 @@
 }:
 
 let
-  callWasmPlanner = import ./shim.nix {
+  lowerProject = import ./shim.nix {
     inherit lib plannerWasm;
   };
-
-  plannerDrv = import ./planner-drv.nix {
-    inherit lib pkgs penancePlanner;
-  };
-
-  lowerLock = import ./lock-lowerer.nix { inherit lib; };
 
   lowerPackageSet =
     rawPackageSet:
@@ -42,7 +36,8 @@ let
             sdist
             ;
           flags = recipe.flags or { };
-        };
+        }
+        // lib.optionalAttrs (recipe ? relaxedBounds) { inherit (recipe) relaxedBounds; };
       lowerPackage =
         name: package:
         assert lib.assertMsg (name != "") "penance package set: package name is required";
@@ -146,7 +141,8 @@ let
               sdist
               version
               ;
-          };
+          }
+          // lib.optionalAttrs (unit ? relaxedBounds) { inherit (unit) relaxedBounds; };
         in
         expected == null || expected != actual
       ) hackageUnits;
@@ -167,155 +163,12 @@ let
       "penanceProject: Hackage unit `${(builtins.head mismatches).name}` is not permitted by the package set";
     lock;
 
-  contentAddressedAttrs =
-    enabled:
-    lib.optionalAttrs enabled {
-      __contentAddressed = true;
-      outputHashMode = "recursive";
-      outputHashAlgo = "sha256";
-    };
-
-  sourceManifestFor =
-    src:
-    let
-      walk =
-        prefix: dir:
-        let
-          entries = builtins.readDir dir;
-        in
-        lib.concatMap (
-          name:
-          let
-            entryType = entries.${name};
-            absPath = dir + "/${name}";
-            relPath = if prefix == "" then name else "${prefix}/${name}";
-          in
-          if entryType == "directory" then
-            walk relPath absPath
-          else if entryType == "regular" then
-            [
-              {
-                path = relPath;
-                kind = "regular";
-                sha256 = builtins.hashFile "sha256" absPath;
-              }
-            ]
-          else if entryType == "symlink" then
-            let
-              targetHash = builtins.tryEval (builtins.hashFile "sha256" absPath);
-            in
-            if targetHash.success then
-              [
-                {
-                  path = relPath;
-                  kind = "regular";
-                  sha256 = targetHash.value;
-                }
-              ]
-            else
-              throw "penanceProject: source symlink `${relPath}` must resolve to a regular file"
-          else
-            throw "penanceProject: unsupported source entry `${relPath}` of type `${entryType}`"
-        ) (builtins.attrNames entries);
-    in
-    walk "" src;
-
-  findCabalFile =
-    src: packagePath:
-    let
-      dir = if packagePath == "." then src else src + "/${packagePath}";
-      entries = builtins.readDir dir;
-      cabalName =
-        lib.findSingle (name: lib.hasSuffix ".cabal" name)
-          (throw "penanceProject: no .cabal file found in package path `${packagePath}`")
-          (throw "penanceProject: multiple .cabal files found in package path `${packagePath}`")
-          (builtins.attrNames entries);
-    in
-    dir + "/${cabalName}";
-
-  stripProjectComment = line: builtins.head (lib.splitString "--" line);
-
-  projectLineRecords =
-    cabalProjectText:
-    let
-      lines = lib.splitString "\n" cabalProjectText;
-      record =
-        rawLine:
-        let
-          withoutComment = stripProjectComment rawLine;
-          text = lib.trim withoutComment;
-        in
-        {
-          inherit text;
-          indented =
-            withoutComment != text && (lib.hasPrefix " " withoutComment || lib.hasPrefix "\t" withoutComment);
-        };
-    in
-    builtins.filter (line: line.text != "") (map record lines);
-
-  splitProjectPackageWords =
-    value:
-    lib.filter (part: part != "") (
-      map (part: lib.trim (lib.removeSuffix "," part)) (
-        lib.splitString " " (lib.replaceStrings [ "\n" "\t" ] [ " " " " ] value)
-      )
-    );
-
-  collectProjectFieldPackages =
-    field: records:
-    let
-      prefix = "${field}:";
-      result =
-        builtins.foldl'
-          (
-            state: line:
-            if !line.indented then
-              {
-                collecting = lib.hasPrefix prefix line.text;
-                chunks =
-                  if lib.hasPrefix prefix line.text then
-                    [ (lib.removePrefix prefix line.text) ] ++ state.chunks
-                  else
-                    state.chunks;
-              }
-            else if state.collecting then
-              {
-                collecting = true;
-                chunks = [ line.text ] ++ state.chunks;
-              }
-            else
-              state
-          )
-          {
-            collecting = false;
-            chunks = [ ];
-          }
-          records;
-    in
-    splitProjectPackageWords (lib.concatStringsSep "\n" (lib.reverseList result.chunks));
-
-  simpleProjectPackages =
-    cabalProjectText:
-    let
-      records = projectLineRecords cabalProjectText;
-      inline =
-        collectProjectFieldPackages "packages" records
-        ++ collectProjectFieldPackages "optional-packages" records;
-    in
-    if inline == [ ] then [ "." ] else inline;
-
-  collectLocalPackageManifests =
-    src: cabalProjectText:
-    map (
-      packagePath:
-      let
-        cabalFile = findCabalFile src packagePath;
-      in
-      {
-        path = packagePath;
-        cabalText = builtins.readFile cabalFile;
-      }
-    ) (simpleProjectPackages cabalProjectText);
+  # Every Haskell output, so that dependents stop at unchanged inputs.
+  contentAddressedAttrs = {
+    __contentAddressed = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+  };
 
   compilerAttrFor =
     compiler:
@@ -325,8 +178,24 @@ let
     in
     if !lib.hasPrefix "ghc-" compiler || version == "" then
       throw "penanceProject: malformed compiler identifier `${compiler}`"
+    else if lib.versionOlder version "9.12" then
+      # The first release with `-fobject-determinism`.
+      throw
+        "penanceProject: `${compiler}` is too old; Penance needs GHC 9.12 or newer. Change `compiler`, then run `repent`"
+    else if !(builtins.elem (lib.versions.majorMinor version) canonicalSeries) then
+      throw "penanceProject: `${compiler}` is not supported; Penance can canonicalize the interfaces of GHC ${lib.concatStringsSep " and " canonicalSeries}"
     else
       packageAttr;
+
+  # Each GHC series has its own interface format, and so its own canonicalizer.
+  canonicalSeries = [
+    "9.12"
+    "9.14"
+  ];
+
+  # `-fobject-determinism` keeps parallel output identical at any core count.
+  # Without it, symbol names depend on how the modules were scheduled.
+  parallelMakeFlags = ''-fobject-determinism -j"$NIX_BUILD_CORES"'';
 
   compilerPackagesFor =
     compiler:
@@ -512,7 +381,7 @@ let
     isExternalMainLibraryUnit unit || (builtins.isString component && lib.hasPrefix "lib:" component);
 
   buildExternalSlice =
-    hpkgs: contentAddressed: unit: package:
+    hpkgs: unit: package:
     let
       sliceName = "${sanitizeName unit.name}-${sanitizeName unit.version}-${unit.flagHash}";
       component = unit.component or null;
@@ -535,7 +404,7 @@ let
             pkgs.gnused
           ];
         }
-        // contentAddressedAttrs contentAddressed
+        // contentAddressedAttrs
       )
       ''
         mkdir -p "$out/lib"
@@ -581,8 +450,74 @@ let
         } > "$out/metadata.json"
       '';
 
+  # cabal2nix expressions take Haskell and native dependencies through one
+  # argument scope, but names such as `zlib` and `libpq` exist in both package
+  # sets. Haskell names win for the expression as a whole; only its native
+  # dependency fields are resolved against nixpkgs first.
+  callHackageExpression =
+    hpkgs: namedDependencies: expression:
+    let
+      isNativeField =
+        field:
+        lib.any (suffix: lib.hasSuffix suffix field) [
+          "SystemDepends"
+          "PkgconfigDepends"
+          "FrameworkDepends"
+        ];
+      nativeArguments = lib.callPackageWith (
+        hpkgs // pkgs // { mkDerivation = arguments: arguments; }
+      ) expression { };
+      mkDerivation =
+        arguments:
+        hpkgs.mkDerivation (
+          arguments
+          // builtins.mapAttrs (field: _value: nativeArguments.${field}) (
+            lib.filterAttrs (field: _value: isNativeField field) arguments
+          )
+        );
+    in
+    lib.callPackageWith (
+      pkgs // hpkgs // namedDependencies // { inherit mkDerivation; }
+    ) expression { };
+
+  # Compiled by the project's own compiler from two files, so only a change to
+  # the rewrite itself rebuilds relaxed packages.
+  boundRelaxerFor =
+    compiler:
+    pkgs.runCommand "penance-relax-bounds"
+      { nativeBuildInputs = [ (compilerPackagesFor compiler).ghc ]; }
+      ''
+        install -D ${../planner-bin/src/Penance/BoundRelaxation.hs} src/Penance/BoundRelaxation.hs
+        mkdir -p "$out/bin" build
+        ghc -isrc -outputdir build -package Cabal-syntax ${./tools/RelaxBounds.hs} -o "$out/bin/relax-bounds"
+      '';
+
+  # Drop just the upper bounds the lock lists for this unit.
+  relaxBoundsCommand =
+    compiler: unit:
+    let
+      arguments = lib.concatMap (
+        bound:
+        lib.concatMap (range: [
+          bound.dependency
+          range.original
+        ]) bound.ranges
+      ) unit.relaxedBounds;
+    in
+    ''
+      ${boundRelaxerFor compiler}/bin/relax-bounds ${
+        lib.escapeShellArgs (
+          [
+            unit.unitId
+            "${unit.name}.cabal"
+          ]
+          ++ arguments
+        )
+      }
+    '';
+
   externalContextFor =
-    hpkgs: packageSet: hackageNix: contentAddressed: lock:
+    hpkgs: packageSet: hackageNix: lock:
     let
       unitsById = externalUnitsById lock;
       closureIdsById = builtins.mapAttrs (
@@ -618,14 +553,20 @@ let
               packageSource = packageDefinition.src or lockedSdist;
               expressionPackage =
                 if expression != null && builtins.pathExists expression then
-                  lib.callPackageWith (pkgs // hpkgs // namedDependencies) expression { }
+                  callHackageExpression hpkgs namedDependencies expression
                 else
                   throw "penanceProject: locked Hackage unit `${unitId}` needs `${toString expression}`";
               defaultPackage = pkgs.haskell.lib.dontHaddock (
                 pkgs.haskell.lib.dontCheck (
-                  pkgs.haskell.lib.overrideCabal expressionPackage (_previous: {
-                    src = packageSource;
-                  })
+                  pkgs.haskell.lib.overrideCabal expressionPackage (
+                    previous:
+                    {
+                      src = packageSource;
+                    }
+                    // lib.optionalAttrs (unit ? relaxedBounds) {
+                      postPatch = (previous.postPatch or "") + relaxBoundsCommand lock.compiler unit;
+                    }
+                  )
                 )
               );
               packageOverride = packageDefinition.package or null;
@@ -649,12 +590,9 @@ let
                 else
                   defaultPackage;
             in
-            if contentAddressed then
-              package.overrideAttrs (_previous: {
-                __contentAddressed = true;
-              })
-            else
-              package
+            package.overrideAttrs (_previous: {
+              __contentAddressed = true;
+            })
         ) unitsById
       );
       slices = builtins.mapAttrs (
@@ -678,7 +616,7 @@ let
             ) null (builtins.attrValues unitsById);
             packageUnitId = if owner == null then unitId else owner.unitId;
           in
-          buildExternalSlice hpkgs contentAddressed unit packages.${packageUnitId}
+          buildExternalSlice hpkgs unit packages.${packageUnitId}
         else
           null
       ) unitsById;
@@ -743,9 +681,7 @@ let
           ) (package.components or [ ])
         ) localPackages
       );
-      externalUnitIds = lib.unique (
-        lib.concatMap (unitId: externalContext.closureIdsById.${unitId}) directExternalIds
-      );
+      externalUnitIds = externalClosureIdsFor externalContext.unitsById directExternalIds;
       hackageUnitIds = builtins.filter (
         unitId: externalContext.unitsById.${unitId}.source == "hackage"
       ) externalUnitIds;
@@ -761,7 +697,7 @@ let
     };
 
   devShellFromLock =
-    hpkgs: externalContext: includeRepent: packageSet: dependencyOptions: lock: rootPackage:
+    hpkgs: externalContext: includeRepent: packageSet: dependencyOptions: solver: lock: rootPackage:
     let
       projection = shellProjectionFromLock externalContext lock rootPackage;
       inherit (dependencyOptions)
@@ -788,9 +724,11 @@ let
         PENANCE_LOCK_PACKAGES = lib.concatStringsSep " " projection.externalPackages;
         PENANCE_LOCK_UNITS = lib.concatStringsSep " " projection.externalUnitIds;
         PENANCE_LOCAL_PACKAGES = lib.concatStringsSep " " projection.localPackages;
-        PENANCE_COMPILER = lock.compiler;
-        PENANCE_GHC_PKG = "${hpkgs.ghc}/bin/ghc-pkg";
-        PENANCE_INDEX_STATE = lock.indexState;
+        # The next solve follows the project arguments, not the current lock;
+        # otherwise `repent` could never move to a new compiler or index state.
+        PENANCE_COMPILER = solver.compiler;
+        PENANCE_GHC_PKG = "${(compilerPackagesFor solver.compiler).ghc}/bin/ghc-pkg";
+        PENANCE_INDEX_STATE = solver.indexState;
         passthru = {
           penanceGhc = ghc;
           penanceProjection = projection;
@@ -808,12 +746,12 @@ let
     );
 
   packageDevShellsFromLock =
-    hpkgs: externalContext: includeRepent: packageSet: dependencyOptions: lock:
+    hpkgs: externalContext: includeRepent: packageSet: dependencyOptions: solver: lock:
     builtins.listToAttrs (
       map (package: {
         inherit (package) name;
         value =
-          devShellFromLock hpkgs externalContext includeRepent packageSet dependencyOptions lock
+          devShellFromLock hpkgs externalContext includeRepent packageSet dependencyOptions solver lock
             package;
       }) (lock.packages or [ ])
     );
@@ -839,25 +777,33 @@ let
 
   componentNeedsFullDb = component: component.needsFullDb;
 
+  # Locks written before `defaultLanguage` existed keep GHC's own default.
   componentExtensionFlags =
-    component: map (extension: "-X${extension}") (component.defaultExtensions or [ ]);
+    component:
+    lib.optional (component ? defaultLanguage) "-X${component.defaultLanguage}"
+    ++ map (extension: "-X${extension}") (component.defaultExtensions or [ ]);
+
+  componentCabalGhcOptions =
+    component:
+    map (option: "-optP${option}") (component.cppOptions or [ ]) ++ (component.ghcOptions or [ ]);
 
   composePackageDb =
-    hpkgs: contentAddressed: name: confDirs: orderAfter:
+    hpkgs: name: confDirs:
     pkgs.runCommand name
       (
         {
-          buildInputs = orderAfter;
           nativeBuildInputs = [
             hpkgs.ghc
             pkgs.findutils
           ];
         }
-        // contentAddressedAttrs contentAddressed
+        // contentAddressedAttrs
       )
       ''
               mkdir -p "$out/lib"
               ghc-pkg init "$out/lib/package.conf.d"
+              ghc-pkg --global list --simple-output --show-unit-ids \
+                | tr ' ' '\n' > "$TMPDIR/global-units"
 
               while IFS= read -r conf_dir; do
                 test -n "$conf_dir" || continue
@@ -872,11 +818,13 @@ let
                 done
                 find -L "$conf_dir" -name '*.conf' -type f | sort | while IFS= read -r conf; do
                   unit_id="$(basename "$conf" .conf)"
-                  if ghc-pkg --global --ipid field "$unit_id" id --simple-output >/dev/null 2>&1 \
-                    || ghc-pkg --package-db "$out/lib/package.conf.d" --ipid field "$unit_id" id --simple-output >/dev/null 2>&1; then
+                  target="$out/lib/package.conf.d/$unit_id.conf"
+                  if [ -e "$target" ] || grep -Fxq -- "$unit_id" "$TMPDIR/global-units"; then
                     continue
                   fi
-                  ghc-pkg --force --package-db "$out/lib/package.conf.d" register "$conf"
+                  # Sources are registered databases, so one recache at the end
+                  # replaces a ghc-pkg process and cache rewrite per unit.
+                  cp "$conf" "$target"
                 done
               done <<'CONF_DIRS'
         ${heredocLines confDirs}
@@ -886,6 +834,48 @@ let
               ghc-pkg --global --package-db "$out/lib/package.conf.d" check
       '';
 
+  # Local units a component needs besides the main libraries of its packages:
+  # sublibraries, and Backpack instantiations of indefinite libraries.
+  componentUnitBuilds =
+    { component, packageBuilds }:
+    let
+      renames = builtins.listToAttrs (
+        map (mixin: {
+          name = mixin.unitId;
+          value = " (${
+             lib.concatMapStringsSep ", " (rename: "${rename.module} as ${rename.as}") mixin.modules
+           })";
+        }) (component.mixins or [ ])
+      );
+      sublibraryBuild =
+        name:
+        let
+          parts = lib.splitString ":" name;
+          package = builtins.head parts;
+          sublibrary = lib.concatStringsSep ":" (builtins.tail parts);
+        in
+        if lib.length parts < 2 || !(builtins.hasAttr package packageBuilds) then
+          null
+        else
+          packageBuilds.${package}.components."lib:${sublibrary}"
+            or (throw "penanceProject: unsupported local dependency `${name}`");
+      sublibraries = builtins.filter (build: build != null) (
+        map sublibraryBuild (componentDependencyNames component)
+      );
+      instantiations = map (
+        instantiation:
+        packageBuilds.${instantiation.package}.components.${instantiation.component}.instantiate
+          instantiation
+      ) (component.instantiations or [ ]);
+    in
+    map (build: {
+      inherit build;
+      flag = "${build.unitId}${renames.${build.unitId} or ""}";
+    }) (sublibraries ++ instantiations);
+
+  # Indefinite libraries are only usable through an instantiation.
+  hasDefiniteLibrary = components: !(components.lib.indefinite or false);
+
   componentFlagValues =
     {
       externalContext,
@@ -894,9 +884,14 @@ let
       componentBuilds,
       packageBuilds,
       localDbAttr,
+      # Packages whose code splices run, or null when that is not declared. The
+      # others provide only interfaces, which do not change with their code.
+      spliceDepends ? null,
     }:
     let
       dependencyNames = componentDependencyNames component;
+      dbAttrFor =
+        name: if spliceDepends == null || builtins.elem name spliceDepends then localDbAttr else "dbIface";
       directExternalIds = component.externalDepends or [ ];
       directBootUnitIds = builtins.filter (
         unitId: externalContext.unitsById.${unitId}.source == "ghc-boot"
@@ -909,9 +904,7 @@ let
         unit.source == "hackage" && isExternalLibraryUnit unit
       ) directExternalIds;
       directBootPackageNames = map (unitId: externalContext.unitsById.${unitId}.name) directBootUnitIds;
-      closureIds = lib.unique (
-        lib.concatMap (unitId: externalContext.closureIdsById.${unitId}) directExternalIds
-      );
+      closureIds = externalClosureIdsFor externalContext.unitsById directExternalIds;
       closureHackageUnitIds = builtins.filter (
         unitId:
         let
@@ -920,41 +913,60 @@ let
         unit.source == "hackage" && isExternalLibraryUnit unit
       ) closureIds;
       localNames = builtins.filter (
-        name: name != pkg.name && builtins.hasAttr name packageBuilds
+        name:
+        name != pkg.name
+        && builtins.hasAttr name packageBuilds
+        && hasDefiniteLibrary packageBuilds.${name}.components
       ) dependencyNames;
       hackageDbFlags = lib.concatMap (unitId: [
         "-package-db"
         "${externalContext.slices.${unitId}}/lib/package.conf.d"
       ]) closureHackageUnitIds;
+      usesOwnLibrary =
+        component.name != "lib"
+        && builtins.elem pkg.name dependencyNames
+        && hasDefiniteLibrary componentBuilds;
+      unitBuilds = componentUnitBuilds { inherit component packageBuilds; };
+      localLibraries =
+        map (name: {
+          build = packageBuilds.${name}.components.lib;
+          db = dbAttrFor name;
+          expose = [
+            "-package"
+            name
+          ];
+        }) localNames
+        ++ lib.optional usesOwnLibrary {
+          build = componentBuilds.lib;
+          db = dbAttrFor pkg.name;
+          expose = [
+            "-package"
+            pkg.name
+          ];
+        }
+        ++ map (unit: {
+          inherit (unit) build;
+          db = localDbAttr;
+          expose = [
+            "-package-id"
+            unit.flag
+          ];
+        }) unitBuilds;
+      withCode = builtins.filter (library: library.db == "dbFull") localLibraries;
+      # GHC prefers later databases. Those with code come last, because the
+      # others also list some of the same units, without it.
+      orderedLibraries = builtins.filter (library: library.db != "dbFull") localLibraries ++ withCode;
       localFlags = lib.concatMap (
-        name:
+        library:
         [
           "-package-db"
-          "${packageBuilds.${name}.components.lib.${localDbAttr}}/lib/package.conf.d"
-          "-package"
-          name
+          "${library.build.${library.db}}/lib/package.conf.d"
         ]
-        ++ lib.optionals (localDbAttr == "dbFull") [
-          "-L${packageBuilds.${name}.components.lib.dbFull}/lib"
-        ]
-      ) localNames;
-      localLibFlags = lib.optionals (component.name != "lib" && builtins.elem pkg.name dependencyNames) (
-        [
-          "-package-db"
-          "${componentBuilds.lib.${localDbAttr}}/lib/package.conf.d"
-          "-package"
-          pkg.name
-        ]
-        ++ lib.optionals (localDbAttr == "dbFull") [
-          "-L${componentBuilds.lib.dbFull}/lib"
-        ]
-      );
-      localDynamicLibraryDirs = lib.optionals (localDbAttr == "dbFull") (
-        map (name: "${packageBuilds.${name}.components.lib.dbFull}/lib") localNames
-        ++ lib.optional (
-          component.name != "lib" && builtins.elem pkg.name dependencyNames
-        ) "${componentBuilds.lib.dbFull}/lib"
-      );
+        ++ library.expose
+        ++ lib.optional (library.db == "dbFull") "-L${library.build.dbFull}/lib"
+      ) orderedLibraries;
+      localDbs = map (library: library.build.${library.db}) orderedLibraries;
+      localDynamicLibraryDirs = map (library: "${library.build.dbFull}/lib") withCode;
     in
     {
       flags = [
@@ -962,31 +974,88 @@ let
         "-no-user-package-db"
       ]
       ++ hackageDbFlags
-      ++ localFlags
-      ++ localLibFlags;
+      ++ localFlags;
       inherit
         closureHackageUnitIds
         directBootPackageNames
         directBootUnitIds
         directHackageUnitIds
+        localDbs
         localDynamicLibraryDirs
         ;
     };
 
+  # Shell that seeds `../build` from an earlier build of the same component, and
+  # the derivation attributes it needs. Both are empty when that is not possible.
+  seedObjectsFor =
+    {
+      hpkgs,
+      externalContext,
+      component,
+      previous,
+      flagValues,
+      dependencyOptions,
+      ghcOptions,
+      modules,
+    }:
+    let
+      earlier = previous.seed or null;
+      # GHC does not record what these ran; see seed-objects.sh.
+      unrecorded =
+        option: option == "-F" || lib.hasPrefix "-pgm" option || lib.hasPrefix "-fplugin" option;
+      usable =
+        earlier != null
+        && earlier.unitId == component.unitId
+        && earlier.ghc == hpkgs.ghc
+        && (component.signatures or [ ]) == [ ]
+        && !(builtins.any unrecorded ghcOptions);
+      inputs = [
+        hpkgs.ghc
+      ]
+      ++ map (unitId: externalContext.slices.${unitId}) flagValues.closureHackageUnitIds
+      ++ flagValues.localDbs
+      ++ lib.concatMap (input: [
+        (lib.getDev input)
+        (lib.getLib input)
+      ]) (dependencyOptions.buildInputs ++ dependencyOptions.nativeBuildInputs);
+      modulePaths = lib.concatMapStrings (
+        module: "${lib.replaceStrings [ "." ] [ "/" ] module}\n"
+      ) modules;
+    in
+    if usable then
+      {
+        attrs.seedInputs = lib.concatMapStringsSep "\n" toString inputs;
+        script = "bash ${./tools/seed-objects.sh} ${earlier.objects} ${earlier.source} ../build ${builtins.storeDir} ${
+          if modules == null then "../modules" else pkgs.writeText "penance-modules" modulePaths
+        }\n";
+      }
+    else
+      {
+        attrs = { };
+        script = "";
+      };
+
   buildLocalLibrary = import ./component-builder.nix {
     inherit
+      buildLocalLibrary
       lib
       pkgs
       ifaceCanonicalizer
       modulePath
       componentDependencyNames
       componentFlagValues
+      componentUnitBuilds
+      hasDefiniteLibrary
       stdDevGhcOptions
+      parallelMakeFlags
+      seedObjectsFor
       componentSourceProjection
       shellArrayLines
       heredocLines
       composePackageDb
+      contentAddressedAttrs
       componentExtensionFlags
+      componentCabalGhcOptions
       componentNeedsFullDb
       componentHaskellForeignFlags
       componentCCompileFlags
@@ -995,6 +1064,18 @@ let
       componentResolvedExtraLibDirs
       componentResolvedFrameworkDirs
       sanitizeName
+      ;
+  };
+
+  buildModuleProgram = import ./module-builder.nix {
+    inherit
+      lib
+      pkgs
+      penancePlanner
+      ifaceCanonicalizer
+      stdDevGhcOptions
+      sanitizeName
+      shellArrayLines
       ;
   };
 
@@ -1010,8 +1091,9 @@ let
       componentBuilds,
       packageBuilds,
       externalContext,
-      contentAddressed,
       dependencyOptions,
+      previous ? null,
+      ...
     }:
     let
       inherit (dependencyOptions)
@@ -1034,6 +1116,7 @@ let
           packageBuilds
           ;
         localDbAttr = compileLocalDbAttr;
+        spliceDepends = component.spliceDepends or null;
       };
       compileFlags =
         compileFlagValues.flags
@@ -1041,6 +1124,7 @@ let
         ++ componentHaskellForeignFlags component
         ++ map (input: "-I${lib.getDev input}/include") buildInputs
         ++ stdDevGhcOptions
+        ++ componentCabalGhcOptions component
         ++ ghcOptions
         ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "-dynamic-too" ];
       linkFlagValues = componentFlagValues {
@@ -1061,6 +1145,7 @@ let
           "-optl-Wl,-rpath,${lib.getLib input}/lib"
         ]) buildInputs
         ++ stdDevGhcOptions
+        ++ componentCabalGhcOptions component
         ++ ghcOptions
         ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "-dynamic" ];
       cSources = component.cSources or [ ];
@@ -1101,6 +1186,20 @@ let
           "benchmark"
         else
           "output";
+      # A lone Main is as quick to compile as to check.
+      seed = seedObjectsFor {
+        inherit
+          hpkgs
+          externalContext
+          component
+          dependencyOptions
+          ;
+        previous = if component.modules or [ ] == [ ] then null else previous;
+        flagValues = compileFlagValues;
+        ghcOptions = componentCabalGhcOptions component ++ ghcOptions;
+        # Written below: a module Main no longer needs must not be linked.
+        modules = null;
+      };
       compileDrv =
         pkgs.runCommand "${packageName}-compile"
           (
@@ -1113,7 +1212,8 @@ let
               inherit buildInputs;
               passthru.localDependencyDb = compileLocalDbAttr;
             }
-            // contentAddressedAttrs contentAddressed
+            // seed.attrs
+            // contentAddressedAttrs
           )
           ''
                     mkdir -p "$out/build" build foreign-build
@@ -1154,7 +1254,13 @@ let
             SOURCE_DIRS
                     test -n "$main_source"
 
-                    ghc --make -no-link "''${common_flags[@]}" "$main_source"
+                    ${
+                      lib.optionalString (seed.script != "") ''
+                        ghc -M -dep-suffix "" -dep-makefile ../modules.mk "''${common_flags[@]}" "$main_source"
+                        sed -n 's#^\.\./build/\(.*\)\.o : .*#\1#p' ../modules.mk | sort -u > ../modules
+                        ${seed.script}
+                      ''
+                    }ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "$main_source"
 
                     (cd ../build && find . \( -name '*.o' -o -name '*.dyn_o' -o -name '*.hi' -o -name '*.dyn_hi' \) -type f | sort | while IFS= read -r artifact; do
                       mkdir -p "$out/build/$(dirname "$artifact")"
@@ -1211,15 +1317,18 @@ let
               ++ lib.optional (runtimeWrapperArgs != [ ]) pkgs.makeWrapper;
               inherit buildInputs;
             }
-            // contentAddressedAttrs contentAddressed
+            // contentAddressedAttrs
           )
           ''
                     mkdir -p "$out/bin"
 
+                    # GHC records these paths in the program, which would then keep the
+                    # objects in its closure and depend on how they were built.
+                    ln -s ${compileDrv} objects
                     object_args=()
                     while IFS= read -r object; do
                       test -n "$object" || continue
-                      object_args+=("$object")
+                      object_args+=("objects''${object#${compileDrv}}")
                     done < ${compileDrv}/objects
 
                     link_flags=(
@@ -1246,7 +1355,6 @@ let
                           component = component.name;
                           inherit (component) kind;
                           lockSchema = lock.schema;
-                          compile = compileDrv;
                           inherit (linkFlagValues) directHackageUnitIds;
                         }
                       )
@@ -1256,6 +1364,12 @@ let
     linkDrv
     // {
       compile = compileDrv;
+      seed = {
+        inherit (component) unitId;
+        inherit (hpkgs) ghc;
+        objects = "${compileDrv}/build";
+        source = projectedSource;
+      };
     };
 
   buildLocalComponent =
@@ -1269,8 +1383,9 @@ let
       componentBuilds,
       packageBuilds,
       externalContext,
-      contentAddressed,
       dependencyOptions,
+      previous ? null,
+      keepObjects ? false,
       ...
     }:
     if component.kind == "library" then
@@ -1285,8 +1400,9 @@ let
           componentBuilds
           packageBuilds
           externalContext
-          contentAddressed
           dependencyOptions
+          previous
+          keepObjects
           ;
       }
     else if
@@ -1346,17 +1462,23 @@ let
     '';
 
   lockContextFor =
-    packageSet: hackageNix: contentAddressed: lock:
+    compilerPackages: packageSet: hackageNix: lock:
     let
-      hpkgs = compilerPackagesFor lock.compiler;
-      externalContext = externalContextFor hpkgs packageSet hackageNix contentAddressed lock;
+      hpkgs =
+        if compilerPackages != null then
+          # Still rejects a lock for an unsupported compiler.
+          builtins.seq (compilerAttrFor lock.compiler) compilerPackages
+        else
+          compilerPackagesFor lock.compiler;
+      externalContext = externalContextFor hpkgs packageSet hackageNix lock;
     in
     {
       inherit hpkgs externalContext;
     };
 
   packageAttrsFromLock =
-    srcPath: lockContext: dependencyOptions: lock: ghcOptions: runExecutables: contentAddressed:
+    srcPath: lockContext: dependencyOptions: lock: ghcOptions: runExecutables:
+    { base, keepObjects }:
     let
       inherit (lockContext) hpkgs externalContext;
       packageBuilds = builtins.listToAttrs (
@@ -1378,9 +1500,11 @@ let
                     componentBuilds
                     packageBuilds
                     externalContext
-                    contentAddressed
                     dependencyOptions
+                    keepObjects
                     ;
+                  previous =
+                    if base == null then null else base.packages.${pkg.name}.components.${component.name} or null;
                 };
               }) (pkg.components or [ ])
             );
@@ -1434,34 +1558,13 @@ let
       surface = surfaceFromLock lock;
     };
 
-  packageAttrs =
-    rootPlanner: skeleton:
-    builtins.listToAttrs (
-      map (pkg: {
-        inherit (pkg) name;
-        value = rootPlanner // {
-          components = builtins.listToAttrs (
-            map (component: {
-              name = component;
-              value = rootPlanner;
-            }) pkg.components
-          );
-          instantiations = builtins.listToAttrs (
-            map (instantiation: {
-              name = instantiation.unit;
-              value = rootPlanner;
-            }) skeleton.backpack.expectedInstantiations
-          );
-        };
-      }) skeleton.localPackages
-    );
 in
-{
-  inherit lowerLock;
+rec {
+  inherit lowerProject parallelMakeFlags;
   packageSet = packageSetFor;
 
   penanceProject =
-    {
+    args@{
       # `src` is the caller-owned cache boundary. Every admitted file is
       # planner- and projection-relevant; filter before this call when needed.
       src,
@@ -1469,9 +1572,7 @@ in
       lockFile ? "penance.lock",
       compiler ? null,
       index-state ? null,
-      cabalProject ? "cabal.project",
       mode ? "component",
-      flags ? { },
       ghcOptions ? [ ],
       nativeBuildInputs ? [ ],
       buildInputs ? [ ],
@@ -1481,22 +1582,49 @@ in
       packageSet ? null,
       runExecutables ? false,
       includeRepent ? false,
-      contentAddressed ? false,
       lockOverride ? null,
+      # Haskell package set to compile with instead of the one the lock names,
+      # for example a cross compiler of the same version. Its `ghc` must provide
+      # unprefixed `ghc` and `ghc-pkg` commands.
+      compilerPackages ? null,
+      # Arguments that differ for an earlier version of this project, at least
+      # `src`. GHC then recompiles only the modules that changed since.
+      incrementalFrom ? null,
+      # Keep each library's objects, as `incrementalFrom` needs.
+      keepObjects ? false,
     }:
     let
+      incrementalBase =
+        if incrementalFrom == null then
+          null
+        else if mode != "component" then
+          throw "penanceProject: `incrementalFrom` needs component mode"
+        else
+          penanceProject (
+            removeAttrs args [
+              "incrementalFrom"
+              "lockOverride"
+            ]
+            // incrementalFrom
+            // {
+              keepObjects = true;
+            }
+          );
       sourceRoot = src;
       srcPath = if projectRoot == "." then sourceRoot else sourceRoot + "/${projectRoot}";
       lockPath = if builtins.isPath lockFile then lockFile else srcPath + "/${lockFile}";
       hasLock = lockOverride != null || builtins.pathExists lockPath;
-      rawLock =
-        if lockOverride != null then
+      loweredLock =
+        if !hasLock then
+          null
+        else if lockOverride.schema or null == "penance/lowered-lock/2" then
           lockOverride
-        else if hasLock then
-          builtins.fromJSON (builtins.readFile lockPath)
         else
-          null;
-      loweredLock = if rawLock != null then lowerLock rawLock else null;
+          lowerProject {
+            src = srcPath;
+            lockText =
+              if lockOverride != null then builtins.toJSON lockOverride else builtins.readFile lockPath;
+          };
       lock =
         if loweredLock != null && packageSet != null then
           validatePackageSetLock packageSet loweredLock
@@ -1518,7 +1646,8 @@ in
           lock.indexState
         else
           throw "penanceProject: `index-state` is required when no penance.lock exists";
-      useLockComponents = mode == "component" && hasLock && lock.schema == "penance/lowered-lock/2";
+      useLockComponents = mode == "component" && hasLock;
+      useLockModules = mode == "module" && hasLock;
       effectiveHackageNix =
         if packageSet != null then
           if hackageNix != null && hackageNix != packageSet.__penance.hackageNix then
@@ -1528,10 +1657,7 @@ in
         else
           hackageNix;
       lockContext =
-        if useLockComponents then
-          lockContextFor packageSet effectiveHackageNix contentAddressed lock
-        else
-          null;
+        if hasLock then lockContextFor compilerPackages packageSet effectiveHackageNix lock else null;
       dependencyOptions = {
         inherit
           buildInputs
@@ -1540,58 +1666,83 @@ in
           runtimeInputs
           ;
       };
-      supportsWasmPlanner = builtins ? wasm;
-      cabalProjectPath = srcPath + "/${cabalProject}";
-      cabalProjectText = builtins.readFile cabalProjectPath;
-      localPackageManifests = collectLocalPackageManifests srcPath cabalProjectText;
-      sourceManifest = sourceManifestFor srcPath;
-      skeleton = callWasmPlanner {
-        src = srcPath;
+      solver = {
         compiler = projectCompiler;
-        index-state = projectIndexState;
-        inherit
-          cabalProjectText
-          flags
-          localPackageManifests
-          mode
-          sourceManifest
-          ;
-      };
-      rootPlanner = plannerDrv {
-        src = srcPath;
-        compiler = projectCompiler;
-        index-state = projectIndexState;
-        inherit skeleton;
-        granularity = mode;
+        indexState = projectIndexState;
       };
       lockBuild =
         if useLockComponents then
-          packageAttrsFromLock srcPath lockContext dependencyOptions lock ghcOptions runExecutables
-            contentAddressed
+          packageAttrsFromLock srcPath lockContext dependencyOptions lock ghcOptions runExecutables {
+            inherit keepObjects;
+            base = incrementalBase;
+          }
         else
           null;
+      # Module mode builds programs; a program build compiles the modules of its
+      # package library itself, so libraries have no separate output.
+      modulePackages = builtins.listToAttrs (
+        map (
+          pkg:
+          let
+            components = builtins.listToAttrs (
+              map (component: {
+                inherit (component) name;
+                value =
+                  if component.main or null == null then
+                    throw "penanceProject: module mode builds programs; use component mode for `${pkg.name}:${component.name}`"
+                  else
+                    buildModuleProgram {
+                      inherit (lockContext) hpkgs;
+                      inherit
+                        srcPath
+                        lock
+                        ghcOptions
+                        runExecutables
+                        pkg
+                        component
+                        ;
+                    };
+              }) pkg.components
+            );
+          in
+          {
+            inherit (pkg) name;
+            value = {
+              inherit components;
+            };
+          }
+        ) lock.packages
+      );
     in
     {
       compiler = projectCompiler;
       indexState = projectIndexState;
       packageSetHash = if packageSet == null then null else packageSet.__penance.hash;
-      inherit projectRoot;
+      inherit projectRoot incrementalBase;
       tools = compilerToolsFor projectCompiler;
-      packages = if useLockComponents then lockBuild.packages else packageAttrs rootPlanner skeleton;
-      checks =
-        lib.optionalAttrs supportsWasmPlanner { planner = rootPlanner; }
-        // lib.optionalAttrs useLockComponents lockBuild.checks;
+      packages =
+        if useLockComponents then
+          lockBuild.packages
+        else if useLockModules then
+          modulePackages
+        else if hasLock then
+          throw "penanceProject: unsupported mode `${mode}`; use `component` or `module`"
+        else
+          throw "penanceProject: no lock at ${toString lockPath}; run `repent` to create it";
+      checks = lib.optionalAttrs useLockComponents lockBuild.checks;
       devShells =
         if useLockComponents then
           {
             default =
               devShellFromLock lockContext.hpkgs lockContext.externalContext includeRepent packageSet
                 dependencyOptions
+                solver
                 lock
                 null;
             packages =
               packageDevShellsFromLock lockContext.hpkgs lockContext.externalContext includeRepent packageSet
                 dependencyOptions
+                solver
                 lock;
           }
         else if mode == "component" && !hasLock && includeRepent && repent != null then
@@ -1624,16 +1775,14 @@ in
         else
           { };
       apps = { };
-      surface = if useLockComponents then lockBuild.surface else rootPlanner;
+      surface =
+        if useLockComponents then
+          lockBuild.surface
+        else
+          throw "penanceProject: `surface` needs a lock and component mode";
       capabilities = {
         lockEvaluation = useLockComponents;
-        wasmPlanner = supportsWasmPlanner;
-        dynamicDerivations = supportsWasmPlanner && mode == "module";
+        dynamicDerivations = useLockModules;
       };
-      drvGraph =
-        if supportsWasmPlanner then
-          rootPlanner
-        else
-          throw "penanceProject.drvGraph requires a Nix evaluator with builtins.wasm; lock-backed component packages remain available";
     };
 }

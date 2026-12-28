@@ -11,6 +11,8 @@ maintainer: Penance contributors
 -- Built separately against the exact producer GHC API by the Nix flake.
 extra-source-files:
   src/IfaceCanonMain.hs
+  test/data/backpack/backpack-multi-instance.cabal
+  test/data/backpack/plan.json
   test/data/ghc-makefile.mk
   test/data/plan.json
     test/data/package-set.nix
@@ -26,6 +28,10 @@ extra-source-files:
 library
   hs-source-dirs: src
   exposed-modules:
+    Penance.Backpack
+    Penance.BoundRelaxation
+    Penance.Component
+    Penance.ResolvedPlan
     Penance.Blake3
     Penance.Bench.Common
     Penance.CabalLex
@@ -33,27 +39,21 @@ library
     Penance.CabalProject
     Penance.Dyndrv
     Penance.Error
-    Penance.Emit.Drv
     Penance.GhcMakefile
-    Penance.Graph.Backpack
-    Penance.Graph.Component
-    Penance.Graph.Module
-    Penance.Graph.Package
     Penance.Json
     Penance.Json.Decode
-    Penance.LockLowerer
+    Penance.ProjectLowerer
     Penance.List
     Penance.ModulePlan
-    Penance.Plan
     Penance.Repent.Lock
     Penance.Repent.PackageSet
     Penance.Repent.Project
+    Penance.Repent.Recipe
+    Penance.Repent.Relaxation
     Penance.Sha256
-    Penance.Skeleton
     Penance.Types
     Penance.Utf8
     Penance.Utf8.IO
-    Penance.WasmPlanner
   build-depends:
     base >=4.20 && <5,
     Cabal >=3.10 && <3.17,
@@ -61,18 +61,8 @@ library
     containers >=0.6 && <0.8,
     directory >=1.3 && <1.4,
     filepath >=1.4 && <1.6,
-    process >=1.6 && <1.7
-  default-language: Haskell2010
-  ghc-options: -Wall
-
-executable penance-planner
-  main-is: Main.hs
-  hs-source-dirs: app/planner
-  build-depends:
-    base >=4.20 && <5,
-    directory,
-    filepath,
-    penance-planner
+    process >=1.6 && <1.7,
+    transformers >=0.6 && <0.7
   default-language: Haskell2010
   ghc-options: -Wall
 
@@ -143,25 +133,6 @@ executable repent
   default-language: Haskell2010
   ghc-options: -Wall -threaded
 
-executable normalize-project
-  main-is: Main.hs
-  hs-source-dirs: app/normalize-project
-  build-depends:
-    base >=4.20 && <5,
-    penance-planner
-  default-language: Haskell2010
-  ghc-options: -Wall
-
-test-suite wasm-planner-tests
-  type: exitcode-stdio-1.0
-  main-is: Main.hs
-  hs-source-dirs: test/wasm
-  build-depends:
-    base >=4.20 && <5,
-    penance-planner
-  default-language: Haskell2010
-  ghc-options: -Wall
-
 test-suite penance-tests
   type: exitcode-stdio-1.0
   main-is: TestMain.hs
@@ -177,7 +148,6 @@ test-suite penance-tests
     containers >=0.6 && <0.8,
     penance-planner,
     tasty >=1.4 && <1.6,
-    tasty-hunit >=0.10 && <0.11,
-    tasty-quickcheck >=0.10 && <0.12
+    tasty-hunit >=0.10 && <0.11
   default-language: Haskell2010
   ghc-options: -Wall

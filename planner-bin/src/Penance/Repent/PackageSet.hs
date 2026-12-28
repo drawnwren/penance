@@ -14,10 +14,10 @@ module Penance.Repent.PackageSet
 where
 
 import Control.Monad (unless)
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import qualified Data.Set as Set
 import Distribution.Pretty (prettyShow)
-import Penance.Blake3 (hashHex)
+import Penance.BoundRelaxation (RelaxedBound)
 import Penance.CabalPlan
   ( ExternalSource (..)
   , ExternalUnit (..)
@@ -35,6 +35,7 @@ import Penance.Json.Decode
   , rejectUnknown
   , requiredString
   )
+import Penance.Repent.Recipe (decodeRelaxedBounds, flagAssignmentJson, recipeHash, relaxedBoundsField)
 import Penance.Sha256 (sha256Hex)
 import Penance.Types
   ( CompilerId (..)
@@ -55,16 +56,18 @@ data PackageRecipe = PackageRecipe
   { recipeName :: String
   , recipeVersion :: String
   , recipeFlags :: [(String, Bool)]
+  , recipeRelaxedBounds :: [RelaxedBound]
   , recipeFlagHash :: String
   , recipeNixExpression :: FilePath
   , recipeSdistUrl :: String
   , recipeSdistSha256 :: String
   }
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Show)
 
 packageSetFromPlan :: CompilerId -> IndexState -> Maybe String -> ResolvedPlan -> Either String PackageSet
 packageSetFromPlan compiler indexState stackage plan = do
-  recipes <- traverse recipeFromUnit hackageUnits
+  -- Components of one package are separate units sharing a single recipe.
+  recipes <- uniqueRecipes <$> traverse recipeFromUnit hackageUnits
   validateRecipes recipes
   pure
     PackageSet
@@ -83,7 +86,7 @@ packageSetFromPlan compiler indexState stackage plan = do
 extendPackageSetWithPlan :: PackageSet -> ResolvedPlan -> Either String PackageSet
 extendPackageSetWithPlan packageSet plan = do
   additions <- traverse recipeFromUnit hackageUnits
-  let recipes = unique (packageSetPackages packageSet ++ additions)
+  let recipes = uniqueRecipes (packageSetPackages packageSet ++ additions)
   validateRecipes recipes
   pure packageSet {packageSetPackages = sortOn recipeKey recipes}
   where
@@ -160,7 +163,7 @@ validatePackageSetPlan packageSet plan =
             ++ recipeName recipe
             ++ "-"
             ++ recipeVersion recipe
-            ++ "` with flag hash `"
+            ++ "` with these flags and relaxed bounds: recipe `"
             ++ recipeFlagHash recipe
             ++ "`"
         )
@@ -178,9 +181,10 @@ decodeRecipe name version (recipeKeyValue, value) = do
   fields <- asObject "package-set package" value
   rejectUnknown
     "package-set package"
-    ["flags", "flagHash", "nixExpression", "sdist"]
+    ["flags", "flagHash", "nixExpression", "relaxedBounds", "sdist"]
     fields
   flags <- sortOn fst <$> optionalBoolMap "flags" fields
+  relaxed <- decodeRelaxedBounds fields
   flagHash <- requiredString "flagHash" fields
   nixExpression <- requiredString "nixExpression" fields
   sdist <- field "sdist" fields >>= asObject "sdist"
@@ -192,6 +196,7 @@ decodeRecipe name version (recipeKeyValue, value) = do
           { recipeName = name
           , recipeVersion = version
           , recipeFlags = flags
+          , recipeRelaxedBounds = relaxed
           , recipeFlagHash = flagHash
           , recipeNixExpression = nixExpression
           , recipeSdistUrl = url
@@ -211,12 +216,14 @@ recipeFromUnit unit =
       let name = prettyShow (externalUnitName unit)
           version = prettyShow (externalUnitVersion unit)
           flags = renderFlagAssignment (externalUnitFlags unit)
-          flagHash = flagHashFor flags
+          relaxed = externalUnitRelaxedBounds unit
+          flagHash = recipeHash flags relaxed
        in Right
             PackageRecipe
               { recipeName = name
               , recipeVersion = version
               , recipeFlags = flags
+              , recipeRelaxedBounds = relaxed
               , recipeFlagHash = flagHash
               , recipeNixExpression = name ++ "-" ++ version ++ "-" ++ flagHash ++ ".nix"
               , recipeSdistUrl = CabalPlan.renderHackageUrl url
@@ -227,7 +234,7 @@ validateRecipes :: [PackageRecipe] -> Either String ()
 validateRecipes recipes = do
   traverse_ validateRecipe recipes
   unlessEither
-    (length recipes == length (unique recipes))
+    (length recipes == length (uniqueRecipes recipes))
     "package set contains duplicate package recipes"
   let versionsByName = [(recipeName recipe, recipeVersion recipe) | recipe <- recipes]
       conflictingNames =
@@ -241,7 +248,7 @@ validateRecipes recipes = do
 
 validateRecipe :: PackageRecipe -> Either String ()
 validateRecipe recipe = do
-  let expectedFlagHash = flagHashFor (recipeFlags recipe)
+  let expectedFlagHash = recipeHash (recipeFlags recipe) (recipeRelaxedBounds recipe)
       expectedExpression =
         recipeName recipe ++ "-" ++ recipeVersion recipe ++ "-" ++ expectedFlagHash ++ ".nix"
   unlessEither (not (null (recipeName recipe))) "package-set package name must not be empty"
@@ -258,15 +265,14 @@ validateRecipe recipe = do
 packageJson :: (String, [PackageRecipe]) -> (String, Json)
 packageJson (name, recipes) =
   ( name
-  , Json.object
-      [ ("recipes", Json.object [(recipeFlagHash recipe, recipeJson recipe) | recipe <- recipes])
-      , ("version", Json.string (recipeVersion (head recipes)))
-      ]
+  , Json.object $
+      ("recipes", Json.object [(recipeFlagHash recipe, recipeJson recipe) | recipe <- recipes])
+        : [("version", Json.string (recipeVersion recipe)) | recipe <- take 1 recipes]
   )
 
 recipeJson :: PackageRecipe -> Json
 recipeJson recipe =
-  Json.object
+  Json.object $
     [ ("flagHash", Json.string (recipeFlagHash recipe))
     , ("flags", flagAssignmentJson (recipeFlags recipe))
     , ("nixExpression", Json.string (recipeNixExpression recipe))
@@ -277,6 +283,7 @@ recipeJson recipe =
           ]
       )
     ]
+      ++ relaxedBoundsField (recipeRelaxedBounds recipe)
 
 renderNix :: Int -> Json -> String
 renderNix indent value =
@@ -331,17 +338,16 @@ spaces count = replicate count ' '
 recipeKey :: PackageRecipe -> (String, String, String)
 recipeKey recipe = (recipeName recipe, recipeVersion recipe, recipeFlagHash recipe)
 
-flagHashFor :: [(String, Bool)] -> String
-flagHashFor = take 12 . hashHex . Json.renderJson . flagAssignmentJson
-
-flagAssignmentJson :: [(String, Bool)] -> Json
-flagAssignmentJson assignment = Json.object [(name, Json.bool enabled) | (name, enabled) <- sortOn fst assignment]
-
 unlessEither :: Bool -> String -> Either String ()
 unlessEither condition message = unless condition (Left message)
 
 traverse_ :: (a -> Either String ()) -> [a] -> Either String ()
 traverse_ action = foldr (\value rest -> action value >> rest) (Right ())
+
+-- | Recipes with one key are the same recipe or a conflict `validateRecipes`
+-- must see, so only exact duplicates go.
+uniqueRecipes :: [PackageRecipe] -> [PackageRecipe]
+uniqueRecipes = nub . sortOn recipeKey
 
 unique :: Ord a => [a] -> [a]
 unique = Set.toAscList . Set.fromList

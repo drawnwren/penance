@@ -1,17 +1,12 @@
 {
-  benchDyndrvGhcFlagsText,
-  benchGhc,
-  benchGhcPackageFlags,
-  benchGhcPackageNames,
   benchHpkgs,
   benchSrc,
-  cutoff30DyndrvGhcFlagsText,
-  ghcWasmIfaceCanonicalizer,
-  hsBootThDyndrvGhcFlagsText,
   hsBootThSrc,
+  loweredProject,
   mkPenanceModuleGranularBench,
   moduleCutoff30Src,
   penanceBenchViaLock,
+  penanceProject,
   pkgs,
   plannerBin,
   system,
@@ -351,298 +346,78 @@ let
   penanceCaCutoffToyC = penanceCaCutoffToyGraph.c;
   penanceCaCutoffToy = penanceCaCutoffToyGraph.link;
   penanceModuleGranularBench = mkPenanceModuleGranularBench "penance-module-granular-bench";
-  dyndrvToolDrvsFor = compiler: [
-    pkgs.bash
-    compiler
-    pkgs.coreutils
-    pkgs.findutils
-    pkgs.gnugrep
-    ghcWasmIfaceCanonicalizer
-  ];
-  dyndrvToolDrvArgsFor =
-    compiler:
-    pkgs.lib.concatMapStringsSep " \\\n          " (
-      tool: "--tool-drv ${pkgs.lib.escapeShellArg (builtins.unsafeDiscardStringContext tool.drvPath)}"
-    ) (dyndrvToolDrvsFor compiler);
-  mkDyndrvPlanner =
-    {
-      name,
-      src,
-      compiler,
-      component,
-      ghcFlagsText,
-      binName,
-      smoke,
-      dependencyFlags ? [ ],
-      validatePlan ? "",
-    }:
-    let
-      toolDrvs = dyndrvToolDrvsFor compiler;
-      toolDrvArgs = dyndrvToolDrvArgsFor compiler;
-    in
-    pkgs.runCommand name
-      {
-        __contentAddressed = true;
-        outputHashMode = "text";
-        outputHashAlgo = "sha256";
-        requiredSystemFeatures = [ "recursive-nix" ];
-        NIX_CONF_DIR = recursiveNixConfig;
-        nativeBuildInputs = [
-          compiler
-          plannerBin
-          pkgs.coreutils
-          pkgs.findutils
-          pkgs.jq
-          pkgs.nix
-        ];
-      }
-      ''
-                set -euo pipefail
-                nix_bin=${pkgs.nix}/bin/nix
-
-                cp -R ${src} source
-                chmod -R u+w source
-                cd source
-
-                dep_flags=(
-                  -dep-suffix ""
-                  -include-pkg-deps
-                  -isrc
-                  -iapp
-                  -odir ../make-build
-                  -hidir ../make-build
-        ${pkgs.lib.concatMapStringsSep "\n" (
-          flag: "          ${pkgs.lib.escapeShellArg flag}"
-        ) dependencyFlags}
-                )
-                mkdir -p ../make-build
-                make_sources=()
-                while IFS= read -r source_file; do
-                  make_sources+=("$source_file")
-                done < <(find app src -name '*.hs' -type f | sort)
-                test "''${#make_sources[@]}" -gt 0
-                ghc -M "''${dep_flags[@]}" -dep-makefile "$TMPDIR/module-deps.mk" "''${make_sources[@]}"
-
-                penance-plan module-plan \
-                  --makefile "$TMPDIR/module-deps.mk" \
-                  --lock penance.lock \
-                  --component ${pkgs.lib.escapeShellArg component} \
-                  --out "$TMPDIR/module-plan.json"
-
-        ${validatePlan}
-
-                printf '%s\n' ${pkgs.lib.escapeShellArg ghcFlagsText} > "$TMPDIR/ghc-flags.txt"
-
-                penance-plan emit-bench-dyndrv \
-                  --module-plan "$TMPDIR/module-plan.json" \
-                  --src-root "$PWD" \
-                  --out "$TMPDIR/root.drv" \
-                  --system ${pkgs.lib.escapeShellArg system} \
-                  --nix-bin "$nix_bin" \
-                  --builder ${pkgs.lib.escapeShellArg "${pkgs.bash}/bin/bash"} \
-                  --path ${pkgs.lib.escapeShellArg (pkgs.lib.makeBinPath toolDrvs)} \
-                  --ghc-flags "$TMPDIR/ghc-flags.txt" \
-                  --bin-name ${pkgs.lib.escapeShellArg binName} \
-                  --smoke ${pkgs.lib.escapeShellArg smoke} \
-                  ${toolDrvArgs}
-                cp "$TMPDIR/root.drv" "$out"
-      '';
-  mkPenanceBenchDyndrvPlanner =
-    name:
-    mkDyndrvPlanner {
-      inherit name;
-      src = benchSrc;
-      compiler = benchGhc;
-      component = "exe:penance-bench";
-      ghcFlagsText = benchDyndrvGhcFlagsText;
-      binName = "penance-bench";
-      smoke = "generated:penance-bench";
-      dependencyFlags = pkgs.lib.concatMap (name: [
-        "-package"
-        name
-      ]) benchGhcPackageNames;
-    };
-  penanceBenchDyndrvPlanner = mkPenanceBenchDyndrvPlanner "penance-bench-dyndrv-planner.drv";
-  penanceBenchDyndrvPlannerRepeat = mkPenanceBenchDyndrvPlanner "penance-bench-dyndrv-planner-repeat.drv";
-  penanceBenchDyndrv =
-    let
-      dyndrvOut = builtins.outputOf (builtins.unsafeDiscardOutputDependency penanceBenchDyndrvPlanner.outPath) "out";
-    in
-    pkgs.runCommand "penance-bench-dyndrv" { } ''
-      mkdir -p "$out"
-      cp -R ${dyndrvOut}/. "$out/"
-      "$out/bin/penance-bench" > "$out/output.txt.check"
-      cmp "$out/output.txt" "$out/output.txt.check"
-      ${penanceBenchViaLock}/bin/penance-bench > "$TMPDIR/static-output.txt"
-      cmp "$TMPDIR/static-output.txt" "$out/output.txt"
-    '';
+  # Program builds through penanceProject's public module mode.
+  mkModuleProgram =
+    src: package: component:
+    (penanceProject {
+      inherit src;
+      mode = "module";
+    }).packages.${package}.components.${component};
+  penanceBenchDyndrv = mkModuleProgram benchSrc "penance-bench" "exe:penance-bench";
+  penanceBenchDyndrvPlanner = penanceBenchDyndrv.planner;
+  penanceBenchDyndrvPlannerRepeat = penanceBenchDyndrv.mkPlanner "penance-bench-dyndrv-planner-repeat.drv";
+  penanceModuleCutoff30Dyndrv =
+    mkModuleProgram moduleCutoff30Src "module-cutoff-thirty"
+      "exe:module-cutoff-30";
+  penanceModuleCutoff30DyndrvPlanner = penanceModuleCutoff30Dyndrv.planner;
+  penanceHsBootThDyndrv = mkModuleProgram hsBootThSrc "hs-boot-th" "exe:hs-boot-th";
+  penanceHsBootThDyndrvPlanner = penanceHsBootThDyndrv.planner;
+  # Component and module granularity must produce equivalent programs. Kept out
+  # of the timed targets, which build one program each.
+  penanceGranularityEquivalence = pkgs.runCommand "penance-granularity-equivalence" { } ''
+    mkdir -p "$out"
+    ${penanceBenchViaLock}/bin/penance-bench > "$out/component.txt"
+    ${penanceBenchDyndrv}/bin/penance-bench > "$out/module.txt"
+    cmp "$out/component.txt" "$out/module.txt"
+    grep -q "generated:penance-bench" "$out/module.txt"
+    ${penanceModuleCutoff30Dyndrv}/bin/module-cutoff-30 | grep -q "cutoff-30:"
+  '';
   penanceDyndrvEmissionProof =
     pkgs.runCommand "penance-dyndrv-emission-proof"
       {
         requiredSystemFeatures = [ "recursive-nix" ];
-        NIX_CONF_DIR = recursiveNixConfig;
-        nativeBuildInputs = [
-          benchGhc
-          plannerBin
-          pkgs.coreutils
+        NIX_CONF_DIR = penanceBenchDyndrv.recursiveNixConfig;
+        nativeBuildInputs = penanceBenchDyndrv.plannerInputs ++ [
           pkgs.diffutils
-          pkgs.findutils
           pkgs.gnugrep
           pkgs.jq
-          pkgs.nix
         ];
       }
       ''
-                      set -euo pipefail
-                      nix_bin=${pkgs.nix}/bin/nix
-                      max_planner_ms=2000
+        set -euo pipefail
+        max_planner_ms=2000
+        ${penanceBenchDyndrv.emitRoot}
 
-                      emit_root() {
-                        local label="$1"
-                        local root_out="$2"
-                        local work="$TMPDIR/$label"
-                        mkdir -p "$work"
-                        cp -R ${benchSrc} "$work/source"
-                        chmod -R u+w "$work/source"
-                        (
-                          cd "$work/source"
-                          dep_flags=(
-                            -dep-suffix ""
-                            -include-pkg-deps
-                            -isrc
-                            -iapp
-                            -odir "$work/make-build"
-                            -hidir "$work/make-build"
-                            ${benchGhcPackageFlags}
-                          )
-                          mkdir -p "$work/make-build"
-                          make_sources=()
-                          while IFS= read -r source_file; do
-                            make_sources+=("$source_file")
-                          done < <(find app src -name '*.hs' -type f | sort)
-                          test "''${#make_sources[@]}" -gt 0
-                          ghc -M "''${dep_flags[@]}" -dep-makefile "$work/module-deps.mk" "''${make_sources[@]}"
+        start_ns="$(date +%s%N)"
+        emit_root "$TMPDIR/timed" "$TMPDIR/root-timed.drv"
+        end_ns="$(date +%s%N)"
+        planner_ms=$(((end_ns - start_ns) / 1000000))
+        if [ "$planner_ms" -ge "$max_planner_ms" ]; then
+          echo "dyndrv planner took ''${planner_ms}ms, expected < ''${max_planner_ms}ms" >&2
+          exit 1
+        fi
 
-                          penance-plan module-plan \
-                            --makefile "$work/module-deps.mk" \
-                            --lock penance.lock \
-                            --component exe:penance-bench \
-                            --out "$work/module-plan.json"
+        emit_root "$TMPDIR/repeat" "$TMPDIR/root-repeat.drv"
+        cmp "$TMPDIR/root-timed.drv" "$TMPDIR/root-repeat.drv"
+        cmp "$TMPDIR/root-timed.drv" ${penanceBenchDyndrvPlanner}
+        cmp ${penanceBenchDyndrvPlanner} ${penanceBenchDyndrvPlannerRepeat}
 
-                          cat > "$work/ghc-flags.txt" <<'FLAGS'
-        ${benchDyndrvGhcFlagsText}
-        FLAGS
-
-                          penance-plan emit-bench-dyndrv \
-                            --module-plan "$work/module-plan.json" \
-                            --src-root "$PWD" \
-                            --out "$root_out" \
-                            --system ${pkgs.lib.escapeShellArg system} \
-                            --nix-bin "$nix_bin" \
-                            --builder ${pkgs.lib.escapeShellArg "${pkgs.bash}/bin/bash"} \
-                            --path ${pkgs.lib.escapeShellArg (pkgs.lib.makeBinPath (dyndrvToolDrvsFor benchGhc))} \
-                            --ghc-flags "$work/ghc-flags.txt" \
-                            --bin-name penance-bench \
-                            --smoke generated:penance-bench \
-                            ${dyndrvToolDrvArgsFor benchGhc}
-                        )
-                      }
-
-                      start_ns="$(date +%s%N)"
-                      emit_root timed "$TMPDIR/root-timed.drv"
-                      end_ns="$(date +%s%N)"
-                      planner_ms=$(((end_ns - start_ns) / 1000000))
-                      if [ "$planner_ms" -ge "$max_planner_ms" ]; then
-                        echo "dyndrv planner took ''${planner_ms}ms, expected < ''${max_planner_ms}ms" >&2
-                        exit 1
-                      fi
-
-                      emit_root repeat "$TMPDIR/root-repeat.drv"
-                      cmp "$TMPDIR/root-timed.drv" "$TMPDIR/root-repeat.drv"
-                      cmp "$TMPDIR/root-timed.drv" ${penanceBenchDyndrvPlanner}
-                      cmp ${penanceBenchDyndrvPlanner} ${penanceBenchDyndrvPlannerRepeat}
-
-                      mkdir -p "$out"
-                      cp "$TMPDIR/root-timed.drv" "$out/root.drv"
-                      cp ${penanceBenchDyndrv}/output.txt "$out/output.txt"
-                      ${penanceBenchViaLock}/bin/penance-bench > "$TMPDIR/static-output.txt"
-                      cmp "$TMPDIR/static-output.txt" "$out/output.txt"
-
-                      module_count="$(grep -o 'penance-dyndrv-module-' "$out/root.drv" | wc -l | tr -d ' ')"
-                      test "$module_count" -eq 11
-                      jq -n \
-                        --argjson plannerMs "$planner_ms" \
-                        --argjson maxPlannerMs "$max_planner_ms" \
-                        --argjson modules "$module_count" \
-                        '{
-                          schema: "penance/dyndrv-emission-proof/1",
-                          plannerMs: $plannerMs,
-                          maxPlannerMs: $maxPlannerMs,
-                          moduleDrvs: $modules,
-                          converged: true,
-                          outputMatchesUnit: true
-                        }' > "$out/proof.json"
+        mkdir -p "$out"
+        cp "$TMPDIR/root-timed.drv" "$out/root.drv"
+        module_count="$(grep -o 'penance-dyndrv-module-' "$out/root.drv" | wc -l | tr -d ' ')"
+        test "$module_count" -eq 11
+        jq -n \
+          --argjson plannerMs "$planner_ms" \
+          --argjson maxPlannerMs "$max_planner_ms" \
+          --argjson modules "$module_count" \
+          '{
+            schema: "penance/dyndrv-emission-proof/1",
+            plannerMs: $plannerMs,
+            maxPlannerMs: $maxPlannerMs,
+            moduleDrvs: $modules,
+            converged: true
+          }' > "$out/proof.json"
       '';
-  penanceModuleCutoff30DyndrvPlanner = mkDyndrvPlanner {
-    name = "penance-module-cutoff-30-dyndrv-planner.drv";
-    src = moduleCutoff30Src;
-    compiler = benchHpkgs.ghc;
-    component = "exe:module-cutoff-30";
-    ghcFlagsText = cutoff30DyndrvGhcFlagsText;
-    binName = "module-cutoff-30";
-    smoke = "cutoff-30:";
-    validatePlan = ''
-      module_count="$(${pkgs.jq}/bin/jq '.modules | length' "$TMPDIR/module-plan.json")"
-      test "$module_count" -eq 31
-    '';
-  };
-  penanceModuleCutoff30Dyndrv =
-    let
-      dyndrvOut = builtins.outputOf (builtins.unsafeDiscardOutputDependency penanceModuleCutoff30DyndrvPlanner.outPath) "out";
-    in
-    pkgs.runCommand "penance-module-cutoff-30-dyndrv" { } ''
-      mkdir -p "$out"
-      cp -R ${dyndrvOut}/. "$out/"
-      "$out/bin/module-cutoff-30" > "$out/output.txt.check"
-      cmp "$out/output.txt" "$out/output.txt.check"
-      grep -q "cutoff-30:" "$out/output.txt"
-    '';
-  penanceHsBootThDyndrvPlanner = mkDyndrvPlanner {
-    name = "penance-hs-boot-th-dyndrv-planner.drv";
-    src = hsBootThSrc;
-    compiler = benchHpkgs.ghc;
-    component = "exe:hs-boot-th";
-    ghcFlagsText = hsBootThDyndrvGhcFlagsText;
-    binName = "hs-boot-th";
-    smoke = "hs-boot-th:";
-    dependencyFlags = [
-      "-package"
-      "template-haskell"
-    ];
-    validatePlan = ''
-      jq -e '
-        (.modules | map(.source)) as $sources
-        | ($sources | index("src/Cycle/A.hs-boot")) as $boot
-        | ($sources | index("src/Cycle/B.hs")) as $cycleB
-        | ($sources | index("src/Cycle/A.hs")) as $cycleA
-        | ($boot != null and $cycleB != null and $cycleA != null and $boot < $cycleB and $cycleB < $cycleA)
-        and any(.modules[]; .source == "src/TH/Splice.hs" and .db == "dbFull")
-        and any(.modules[]; .source == "src/TH/Sibling.hs" and .db == "dbIface")
-        and any(.modules[]; .source == "src/TH/Dep.hs" and .db == "dbIface")
-      ' "$TMPDIR/module-plan.json" >/dev/null
-    '';
-  };
-  penanceHsBootThDyndrv =
-    let
-      dyndrvOut = builtins.outputOf (builtins.unsafeDiscardOutputDependency penanceHsBootThDyndrvPlanner.outPath) "out";
-    in
-    pkgs.runCommand "penance-hs-boot-th-dyndrv" { } ''
-      mkdir -p "$out"
-      cp -R ${dyndrvOut}/. "$out/"
-      "$out/bin/hs-boot-th" > "$out/output.txt.check"
-      cmp "$out/output.txt" "$out/output.txt.check"
-      grep -q "hs-boot-th:42:base:dep-v1:splice:base:dep-v1:sibling" "$out/output.txt"
-    '';
   penanceHsBootThClassificationProof =
     pkgs.runCommand "penance-hs-boot-th-classification-proof"
       {
@@ -673,7 +448,7 @@ let
         ghc -M "''${dep_flags[@]}" -dep-makefile "$out/module-deps.mk" app/Main.hs src/Cycle/*.hs src/TH/*.hs
         penance-plan module-plan \
           --makefile "$out/module-deps.mk" \
-          --lock penance.lock \
+          --lock ${pkgs.writeText "hs-boot-th-lowered.json" (builtins.toJSON (loweredProject hsBootThSrc))} \
           --component exe:hs-boot-th \
           --out "$out/module-plan.json"
 
@@ -692,7 +467,7 @@ let
         cd ..
         ln -s ${penanceHsBootThDyndrv}/bin/hs-boot-th "$out/bin/hs-boot-th"
         "$out/bin/hs-boot-th" > "$out/output.txt"
-        cmp ${penanceHsBootThDyndrv}/output.txt "$out/output.txt"
+        grep -qx "hs-boot-th:42:base:dep-v1:splice:base:dep-v1:sibling" "$out/output.txt"
         cat > "$out/nix-support/hs-boot-th-classification.json" <<'JSON'
         {"schema":"penance/hs-boot-th-classification/1","hsBootOrder":"boot-before-source-cycle","thModule":"src/TH/Splice.hs","thDb":"dbFull","siblingDb":"dbIface","depBodyEditScenario":"M4-hs-boot-th-dep-body-edit"}
         JSON
@@ -723,11 +498,11 @@ in
     penanceCaCutoffToyC
     penanceCaCutoffToy
     penanceModuleGranularBench
-    mkPenanceBenchDyndrvPlanner
     penanceBenchDyndrvPlanner
     penanceBenchDyndrvPlannerRepeat
     penanceBenchDyndrv
     penanceDyndrvEmissionProof
+    penanceGranularityEquivalence
     penanceModuleCutoff30DyndrvPlanner
     penanceModuleCutoff30Dyndrv
     penanceHsBootThDyndrvPlanner

@@ -9,6 +9,9 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  NIX_CONFIG: extra-experimental-features = wasm-builtin ca-derivations
+
 jobs:
   static:
     strategy:
@@ -19,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: DeterminateSystems/determinate-nix-action@v3
+        with:
+          extra-conf: extra-experimental-features = wasm-builtin ca-derivations
       - uses: DeterminateSystems/flakehub-cache-action@main
       - name: Static architecture and Haskell checks
         run: |
@@ -28,11 +33,16 @@ jobs:
             ".#checks.$system.architecture-suite-static" \
             ".#checks.$system.haskell-nix-baseline-static" \
             ".#checks.$system.architecture-functionality-static" \
+            ".#checks.$system.workflow-bench-static" \
             ".#checks.$system.penance-tests" \
             ".#checks.$system.hackage-lock-resolution" \
             ".#checks.$system.repent-lock-proof" \
             ".#checks.$system.shared-package-set" \
-            ".#checks.$system.ghc-wasm-planner" \
+            ".#checks.$system.allow-newer" \
+            ".#checks.$system.incremental" \
+            ".#checks.$system.splice-depends" \
+            ".#checks.$system.incremental-9_14" \
+            ".#checks.$system.splice-depends-9_14" \
             ".#checks.$system.planner-wasm-provenance" \
             ".#checks.$system.lowerer-wasm-provenance" \
             ".#checks.$system.iface-canonicalizer-wasm-provenance"

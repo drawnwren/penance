@@ -45,6 +45,7 @@ data Options = Options
     optDynamicProbesRunner :: Maybe FilePath,
     optBaselineRunner :: Maybe FilePath,
     optRebuildScenariosRunner :: Maybe FilePath,
+    optWorkflowsRunner :: Maybe FilePath,
     optSurfaceRunner :: Maybe FilePath,
     optLegacyRunner :: Maybe FilePath,
     optHackageRunner :: Maybe FilePath,
@@ -87,6 +88,7 @@ defaultOptions = do
         optDynamicProbesRunner = Nothing,
         optBaselineRunner = Nothing,
         optRebuildScenariosRunner = Nothing,
+        optWorkflowsRunner = Nothing,
         optSurfaceRunner = Nothing,
         optLegacyRunner = Nothing,
         optHackageRunner = Nothing,
@@ -110,6 +112,7 @@ main = do
   dynamicProbesRunner <- requireOption "dynamic-probes-runner" optDynamicProbesRunner options
   baselineRunner <- requireOption "haskell-nix-baseline-runner" optBaselineRunner options
   rebuildScenariosRunner <- requireOption "rebuild-scenarios-runner" optRebuildScenariosRunner options
+  workflowsRunner <- requireOption "workflows-runner" optWorkflowsRunner options
   surfaceRunner <- requireOption "surface-parity-runner" optSurfaceRunner options
   legacyRunner <- requireOption "legacy-runner" optLegacyRunner options
   hackageRunner <- requireOption "hackage-runner" optHackageRunner options
@@ -118,10 +121,18 @@ main = do
   createDirectoryIfMissing True outDir
 
   let suites =
-        [ Suite
+        [ -- The only speed gate. The matrix suites below prove that targets build;
+          -- their repeats would be answered from the store.
+          Suite
+            { suiteName = "workflows",
+              suiteLabel = "Developer workflows",
+              suiteCommand = [workflowsRunner, "--require-penance-faster"],
+              suiteEnv = [("PENANCE_WORKFLOW_BENCH_OUT", outDir </> "workflows")]
+            },
+          Suite
             { suiteName = "architecture-phases",
               suiteLabel = "Architecture phases",
-              suiteCommand = [architectureRunner, "--keep-going", "--repeat", "5", "--require-penance-faster"],
+              suiteCommand = [architectureRunner, "--keep-going"],
               suiteEnv =
                 [ ("PENANCE_PHASE_BENCH_OUT", outDir </> "architecture"),
                   ("PENANCE_PHASE_BENCH_RETAIN_PHASE", "M2-static-unit-bench")
@@ -129,7 +140,7 @@ main = do
             },
           Suite
             { suiteName = "architecture-rebuild",
-              suiteLabel = "Architecture rebuild",
+              suiteLabel = "Top-level reproducibility",
               suiteCommand = [architectureRunner, "--keep-going", "--rebuild", "--skip-phase", "M6-cross-aarch64", "--allow-haskell-nix-failures"],
               suiteEnv = [("PENANCE_PHASE_BENCH_OUT", outDir </> "architecture-rebuild")]
             },
@@ -154,7 +165,7 @@ main = do
           Suite
             { suiteName = "haskell-nix-baseline",
               suiteLabel = "haskell.nix baseline",
-              suiteCommand = [baselineRunner, "--keep-going", "--repeat", "5", "--require-penance-faster"],
+              suiteCommand = [baselineRunner, "--keep-going"],
               suiteEnv = [("PENANCE_PHASE_BENCH_OUT", outDir </> "haskell-nix-baseline")]
             },
           Suite
@@ -225,6 +236,8 @@ parseArgs options ("--haskell-nix-baseline-runner" : value : rest) =
   parseArgs options {optBaselineRunner = Just value} rest
 parseArgs options ("--rebuild-scenarios-runner" : value : rest) =
   parseArgs options {optRebuildScenariosRunner = Just value} rest
+parseArgs options ("--workflows-runner" : value : rest) =
+  parseArgs options {optWorkflowsRunner = Just value} rest
 parseArgs options ("--surface-parity-runner" : value : rest) =
   parseArgs options {optSurfaceRunner = Just value} rest
 parseArgs options ("--legacy-runner" : value : rest) =
@@ -260,6 +273,7 @@ usageText =
       "                     --dynamic-probes-runner PATH \\",
       "                     --haskell-nix-baseline-runner PATH \\",
       "                     --rebuild-scenarios-runner PATH \\",
+      "                     --workflows-runner PATH \\",
       "                     --surface-parity-runner PATH \\",
       "                     --legacy-runner PATH \\",
       "                     --hackage-runner PATH \\",

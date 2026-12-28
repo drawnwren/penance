@@ -5,11 +5,13 @@ import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
 import Control.Exception (bracket_, handle, onException)
 import Control.Monad (filterM, forM_, unless, when)
 import Data.Char (isSpace)
+import qualified Data.ByteString as BS
 import Data.List (dropWhileEnd)
 import Data.Maybe (fromMaybe)
 import qualified Data.Set as Set
 import Distribution.Pretty (prettyShow)
 import GHC.Conc (getNumProcessors)
+import Penance.BoundRelaxation (renderAllowNewer)
 import Penance.CabalProject (qualifyConstraintForAllScopes)
 import Penance.CabalPlan
   ( CabalPlanRequest (..)
@@ -18,9 +20,11 @@ import Penance.CabalPlan
   , ResolvedPlan (..)
   , renderFlagAssignment
   )
+import Penance.CabalPlan (withTemporaryDirectory)
 import qualified Penance.CabalPlan as CabalPlan
 import Penance.Error (renderPenanceError)
 import qualified Penance.Json as Json
+import Penance.ProjectLowerer (lowerProject)
 import Penance.Repent.Lock (externalUnitExpressionName, lockJson)
 import Penance.Repent.PackageSet
   ( PackageSet
@@ -36,14 +40,17 @@ import Penance.Repent.PackageSet
   , validatePackageSetPlan
   )
 import Penance.Repent.Project
-  ( readProjectConstraints
+  ( readProjectAllowNewer
+  , readProjectConstraints
   , readProjectIndexState
   , readProjectPackages
   )
+import Penance.Repent.Relaxation (resolveRelaxations)
 import Penance.Types
   ( CompilerId (..)
   , IndexState (..)
   , renderCompilerId
+  , renderIndexState
   )
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
 import System.Directory
@@ -61,6 +68,7 @@ import System.FilePath
   , takeDirectory
   , takeExtension
   )
+import System.IO (hPutStrLn, stderr)
 import System.Process (readProcessWithExitCode)
 import Text.Read (readMaybe)
 
@@ -110,13 +118,12 @@ main = handle (die . renderPenanceError) run
 run :: IO ()
 run = do
   opts <- parseOptions =<< getArgs
-  packages <- readProjectPackages (optProject opts)
   projectConstraints <- readProjectConstraints (optProject opts)
   let constraintSet =
         case optPackageSet opts of
           Just packageSet -> Just packageSet
           Nothing -> optPackageSetBase opts
-  plan <-
+  solved <-
     CabalPlan.resolvePlan
       CabalPlanRequest
         { planProject = optProject opts
@@ -130,6 +137,13 @@ run = do
         , planInput = optPlanJson opts
         }
       >>= either die pure
+  packages <- readProjectPackages (optCompiler opts) solved (optProject opts)
+  allowNewer <- readProjectAllowNewer (optProject opts)
+  (plan, unusedAllowNewer) <-
+    resolveRelaxations (readCabalFile opts) (optCompiler opts) allowNewer packages solved
+  forM_ unusedAllowNewer $ \entry ->
+    hPutStrLn stderr $
+      "repent: allow-newer `" ++ renderAllowNewer entry ++ "` relaxes nothing in this solve; remove it from cabal.project"
   case optPackageSet opts of
     Just packageSet -> either die pure (validatePackageSetPlan packageSet plan)
     Nothing -> pure ()
@@ -145,15 +159,19 @@ run = do
         case optPackageSet opts of
           Just packageSet -> Just packageSet
           Nothing -> generatedPackageSet
-  rendered <-
-    either die (pure . (++ "\n") . Json.renderPrettyJson) (
+  lock <-
+    either die pure (
       lockJson
         (optCompiler opts)
         (optIndexState opts)
         (packageSetHash <$> activePackageSet)
+        allowNewer
         packages
         plan
     )
+  -- Evaluate the lock as Nix will, so an unusable one is never written.
+  lowerProject (readProjectSource (optProject opts)) lock >>= either (die . ("repent: " ++)) (const (pure ()))
+  let rendered = Json.renderPrettyJson lock ++ "\n"
   case optCheck opts of
     Just path -> do
       expected <- readUtf8File path
@@ -183,6 +201,33 @@ run = do
     Nothing ->
       when (optCheck opts == Nothing) (putStr rendered)
   exitSuccess
+
+readProjectSource :: FilePath -> FilePath -> IO (Maybe BS.ByteString)
+readProjectSource project path = do
+  exists <- doesFileExist (project </> path)
+  if exists then Just <$> BS.readFile (project </> path) else pure Nothing
+
+-- | A Hackage package's .cabal file as of the solve's index state, taken from
+-- the local index without network access.
+readCabalFile :: Options -> String -> IO BS.ByteString
+readCabalFile opts identifier =
+  withTemporaryDirectory "repent-cabal-file" $ \temporary -> do
+    let args =
+          [ "get"
+          , identifier
+          , "--only-package-description"
+          , "--index-state=" ++ renderIndexState (optIndexState opts)
+          , "--destdir=" ++ temporary
+          ]
+    (status, stdout, stderr') <- readProcessWithExitCode (optCabal opts) args ""
+    case status of
+      ExitSuccess -> BS.readFile (temporary </> identifier ++ ".cabal")
+      ExitFailure code ->
+        die . unlines $
+          [ "repent: could not read the .cabal file of " ++ identifier ++ " (exit " ++ show code ++ ")"
+          , stderr'
+          , stdout
+          ]
 
 parseOptions :: [String] -> IO Options
 parseOptions args = do
@@ -345,14 +390,14 @@ usage =
 inferCompiler :: FilePath -> IO CompilerId
 inferCompiler ghcPkg = do
   let ghc = takeDirectory ghcPkg </> "ghc"
-  (status, stdout, stderr) <- readProcessWithExitCode ghc ["--numeric-version"] ""
+  (status, stdout, errors) <- readProcessWithExitCode ghc ["--numeric-version"] ""
   case status of
     ExitSuccess -> pure (CompilerId ("ghc-" ++ trim stdout))
     ExitFailure code ->
       die . unlines $
         [ "repent: could not infer the compiler from " ++ ghc
         , "ghc exited with " ++ show code
-        , stderr
+        , errors
         ]
 
 writeHackageExpressions :: Options -> FilePath -> [ExternalUnit] -> Bool -> IO ()
@@ -400,7 +445,7 @@ writeHackageExpressions opts directory externalUnits prune = do
           expression = directory </> expressionName unit
           temporary = expression ++ ".tmp"
       putStrLn ("repent: cabal2nix " ++ packageId)
-      (status, stdout, stderr) <-
+      (status, stdout, errors) <-
         readProcessWithExitCode
           (optCabal2nix opts)
           (concatMap renderFlag (renderFlagAssignment (externalUnitFlags unit)) ++ ["cabal://" ++ packageId])
@@ -412,7 +457,7 @@ writeHackageExpressions opts directory externalUnits prune = do
         ExitFailure code ->
           die . unlines $
             [ "repent: cabal2nix failed for " ++ packageId ++ " (exit " ++ show code ++ ")"
-            , stderr
+            , errors
             ]
     renderFlag (name, enabled) = ["--flag", if enabled then name else '-' : name]
 
@@ -450,14 +495,14 @@ removeIfExists path = do
 
 readPackageSet :: FilePath -> FilePath -> IO PackageSet
 readPackageSet nix path = do
-  (status, stdout, stderr) <- readProcessWithExitCode nix ["eval", "--json", "--file", path] ""
+  (status, stdout, errors) <- readProcessWithExitCode nix ["eval", "--json", "--file", path] ""
   case status of
     ExitSuccess ->
       either (die . (("repent: invalid package set " ++ path ++ ": ") ++)) pure (decodePackageSet stdout)
     ExitFailure code ->
       die . unlines $
         [ "repent: could not evaluate Nix package set " ++ path ++ " (exit " ++ show code ++ ")"
-        , stderr
+        , errors
         ]
 
 trim :: String -> String

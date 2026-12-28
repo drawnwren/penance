@@ -1,0 +1,6 @@
+packages: .
+
+-- records-sop 0.1.1.1 predates the ghc-prim and deepseq that ship with GHC 9.12.
+allow-newer:
+    records-sop:ghc-prim,
+    records-sop:deepseq

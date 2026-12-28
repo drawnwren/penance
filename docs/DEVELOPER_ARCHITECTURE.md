@@ -63,8 +63,8 @@ Penance divides the work into four timescales:
 
 1. At **commit time**, Cabal information is solved and frozen in
    `penance.lock`.
-2. At **Nix evaluation time**, the lock is lowered into package attributes and
-   derivations.
+2. At **Nix evaluation time**, the lock and the `.cabal` files are lowered
+   into package attributes and derivations.
 3. At **build time**, GHC builds a whole unit or a dynamically discovered
    module graph.
 4. At **deployment time**, realized closures are bundled or copied to devices.
@@ -75,36 +75,28 @@ flowchart TB
     direction LR
     project["cabal.project + .cabal files"]:::external
     lockcli["repent"]:::partial
-    lock["penance.lock v1"]:::partial
-    lockv2["unit-elaborated penance.lock"]:::planned
+    lock["penance.lock: solver results"]:::implemented
     project --> lockcli --> lock
-    lockcli -.-> lockv2
   end
 
   subgraph Eval["Evaluation time: lower"]
     direction LR
     api["penanceProject"]:::implemented
-    nixlower["packageAttrsFromLock<br/>pure Nix"]:::implemented
-    wasmscan["GHC-Wasm project normalizer"]:::partial
-    wasmlower["lock-to-attrs Wasm lowerer"]:::planned
+    wasmlower["planner.wasm<br/>Cabal parser + lock lowering"]:::implemented
+    nixlower["packageAttrsFromLock"]:::implemented
     lock --> api
-    api --> nixlower
-    api --> wasmscan
-    lockv2 -.-> wasmlower
+    project --> api
+    api --> wasmlower --> nixlower
   end
 
   subgraph Build["Build time: realize"]
     direction LR
     unit["static unit/component builders"]:::implemented
-    planjson["graph-plan JSON prototype"]:::partial
     dyndrv["module dynamic derivations"]:::partial
     backpack["Backpack unit builders"]:::planned
     nixlower --> unit
-    wasmscan --> planjson
-    nixlower -.-> dyndrv
-    wasmlower -.-> unit
-    wasmlower -.-> dyndrv
-    wasmlower -.-> backpack
+    wasmlower --> dyndrv
+    nixlower -.-> backpack
   end
 
   subgraph Use["Use and deployment"]
@@ -115,7 +107,6 @@ flowchart TB
     fleet["signed fleet bundles + device tools"]:::planned
     unit --> attrs
     dyndrv --> attrs
-    planjson --> attrs
     attrs --> msc --> warp
     warp -.-> fleet
   end
@@ -146,7 +137,7 @@ into derivations. Penance's equivalent layers are:
 | haskell.nix concept | Penance today | Penance target |
 |---|---|---|
 | `cabal-to-nix` package expression | `repent` package/component JSON | Cabal-elaborated unit records |
-| Cabal or Stackage plan | committed `penance.lock` v1 | per-target, unit-level `penance.lock` |
+| Cabal or Stackage plan | committed `penance.lock` | per-target, unit-level `penance.lock` |
 | `config.packages` | `lock.packages` and `externalUnits` | normalized unit map |
 | `config.hsPkgs` | result of `packageAttrsFromLock` | compatibility attrs over unit derivations |
 | component driver | `buildLocalComponent` | static unit builder or module planner |
@@ -162,13 +153,14 @@ flowchart TB
 
   subgraph PT["Penance target"]
     psrc["Cabal project"]:::external --> plock["unit-elaborated penance.lock"]:::planned
-    plock --> plower["Wasm or Nix lowering"]:::planned
+    plock --> plower["Wasm lowering"]:::planned
     plower --> punits["unit derivation map"]:::planned
     punits --> pcompat["package/component compatibility attrs"]:::planned
   end
 
   subgraph PC["Penance currently implemented"]
-    clock["penance.lock v1"]:::partial --> cnix["packageAttrsFromLock"]:::implemented
+    clock["penance.lock + .cabal files"]:::external --> cwasm["planner.wasm"]:::implemented
+    cwasm --> cnix["packageAttrsFromLock"]:::implemented
     cnix --> cbuild["ordinary component derivations"]:::implemented
     cbuild --> cattrs["package + component attrs"]:::implemented
   end
@@ -198,10 +190,9 @@ penanceProject {
     name = "my-project-source";
     filter = path: type: /* project policy */;
   };
-  compiler = "ghc-9.10.2";
+  compiler = "ghc-9.12.3";
   index-state = "2026-02-01T00:00:00Z";
   mode = "component"; # or "module"
-  flags = {};
   ghcOptions = [];
 }
 ```
@@ -214,27 +205,23 @@ Its result has this shape:
     components.<component> = <derivation>;
     externalUnits = { ... };
   };
-  checks.planner = <root planner derivation>;
+  checks = <test and benchmark runs>;
   devShells.default = <aggregate lock-derived shell>;
   devShells.packages.<package> = <package-scoped lock-derived shell>;
   apps = {};
-  drvGraph = <root planner derivation>;
 }
 ```
 
 ```mermaid
 flowchart LR
-  call["penanceProject arguments"]:::external --> manifest["caller-owned src + source manifest"]:::implemented
-  manifest --> lockq{"component mode + valid v1 lock?"}:::implemented
-  lockq -->|yes| attrs["packageAttrsFromLock"]:::implemented
+  call["penanceProject arguments"]:::external --> wasm["planner.wasm: real Cabal parser"]:::implemented
+  lock["penance.lock: solver results"]:::external --> wasm
+  cabal[".cabal files + sources"]:::external -->|read on demand| wasm
+  wasm --> attrs["packageAttrsFromLock"]:::implemented
   attrs --> packages["packages.<name>.components"]:::implemented
   attrs --> shell["devShells.default"]:::implemented
   attrs --> packageShells["devShells.packages.<name>"]:::implemented
-  lockq -->|no| skeleton["Wasm ProjectSkeleton"]:::partial
-  skeleton --> aliases["package attrs alias root planner"]:::partial
-  manifest --> skeleton
-  skeleton --> root["root graph-plan derivation"]:::partial
-  root --> checks["checks.planner + drvGraph"]:::partial
+  wasm --> module["module-builder.nix"]:::partial
 
   classDef implemented fill:#d1fae5,stroke:#047857,color:#052e16,stroke-width:2px;
   classDef partial fill:#fef3c7,stroke:#b45309,color:#451a03,stroke-width:2px;
@@ -242,10 +229,8 @@ flowchart LR
   classDef external fill:#e5e7eb,stroke:#4b5563,color:#111827,stroke-width:1px;
 ```
 
-Even on the lock-backed component path, the current implementation also runs
-the Wasm normalizer and exposes its root planner as a check. The package builds
-themselves come from `packageAttrsFromLock`; the Wasm-produced skeleton is not
-their dependency solver.
+Both modes build from the same lowered project. Without a lock, `packages` is an
+error that says to run `repent`.
 
 ## Lock layer
 
@@ -313,56 +298,24 @@ known before a build starts.
 
 ## Evaluation and lowering
 
-There are two distinct Wasm ideas in the repository, and keeping them separate
-avoids a common source of confusion.
+`nix/shim.nix` calls `builtins.wasm` with the committed `nix/planner.wasm`,
+compiled from Haskell with GHC's `wasm32-wasi` backend. The planner receives the
+lock text and a Nix function that returns a project file's text. It then:
 
-### Current Wasm normalizer
+1. parses each locked package's `.cabal` file with the Cabal library and
+   resolves conditionals with the locked flags, platform, and compiler;
+2. refuses the lock if a package's version, components, or dependencies changed
+   since the solve;
+3. scans module pragmas to decide which components need full dependency code for
+   Template Haskell;
+4. links Backpack signatures to their locked instantiations; and
+5. returns `penance/lowered-lock/2` JSON, which the builders consume.
 
-`nix/shim.nix` calls Determinate Nix's `builtins.wasm` with the committed
-`nix/planner.wasm`. The module is compiled
-from Haskell with GHC's `wasm32-wasi` backend. It normalizes source manifests,
-Cabal text, flags, and project metadata into a deterministic
-`ProjectSkeleton`.
-
-The root planner in `nix/planner-drv.nix` consumes
-that skeleton and invokes `penance-planner`, which writes graph-plan JSON. This
-is a planning-surface prototype. It does not emit the package derivations used
-by the lock-backed component path.
-
-### Target Wasm lowerer
-
-The target lowerer accepts only the elaborated lock and returns the same unit
-attrset as a pure Nix lowerer. Cabal interpretation remains in `repent`.
-Golden equality between the Wasm and Nix lowerers is a required gate.
-
-```mermaid
-flowchart TB
-  subgraph Current["Current eval paths"]
-    src["source manifest + Cabal text"]:::external --> wasm["planner.wasm normalizer"]:::partial
-    wasm --> skeleton["ProjectSkeleton"]:::partial
-    skeleton --> plan["graph-plan JSON derivation"]:::partial
-    lock1["penance.lock v1"]:::partial --> nix1["pure Nix packageAttrsFromLock"]:::implemented
-    nix1 --> drvs["component derivations"]:::implemented
-  end
-
-  subgraph Target["Target equal lowerers"]
-    lock2["unit-elaborated lock"]:::planned --> wasm2["penance-lower.wasm"]:::planned
-    lock2 --> nix2["pure Nix fallback"]:::planned
-    wasm2 --> equal["deep-equal unit attrset"]:::planned
-    nix2 --> equal
-    equal --> select["static unit or module planner"]:::planned
-  end
-
-  classDef implemented fill:#d1fae5,stroke:#047857,color:#052e16,stroke-width:2px;
-  classDef partial fill:#fef3c7,stroke:#b45309,color:#451a03,stroke-width:2px;
-  classDef planned fill:#dbeafe,stroke:#1d4ed8,color:#172554,stroke-width:2px,stroke-dasharray:5 4;
-  classDef external fill:#e5e7eb,stroke:#4b5563,color:#111827,stroke-width:1px;
-```
-
-Wasm has two roles. The planner uses it for deterministic data transformation
-during Nix evaluation. The interface canonicalizer uses GHC-Wasm and the GHC
-API inside build derivations to rewrite native GHC interface files. Neither
-Wasm program compiles the user's native application.
+There is no Nix fallback, and evaluation never builds anything. `repent` runs the
+same `lowerProject` natively before writing a lock, so the two cannot disagree
+about what a `.cabal` file means. `checks.<system>.lowerer-wasm-provenance`
+compares the committed Wasm's output with golden data and proves that a stale
+lock is refused.
 
 ## Static component builder
 
@@ -373,14 +326,18 @@ recursive component attrset for every local package.
 ### Libraries
 
 `buildLocalLibrary` builds a derivation with separate `iface` and `out`
-outputs. It is input-addressed by default and becomes content-addressed when
-the project opts into `contentAddressed = true`. It compiles the real sources for objects,
+outputs, both content-addressed. It compiles the real sources for objects,
 then passes the real `.hi` files through `penance-iface-canon`, a GHC-Wasm
 program linked against the GHC libraries. Two composed package databases
 expose the split:
 
 - `dbIface` contains interface-only registrations for downstream compilation.
 - `dbFull` contains objects and libraries for Template Haskell and linking.
+
+A component using Template Haskell compiles against `dbFull` of the libraries in
+`x-splice-depends`, or of all of them without that field. On Linux, `iface`
+also holds an empty shared library with the real one's name. Dependents link it,
+so GHC can load them for a splice without their depending on its code.
 
 The canonicalizer deserializes the complete `ModIface` and preserves the
 producer magic, interface version, build way, declarations, exports,
@@ -456,7 +413,7 @@ flowchart TB
   component["eligible local ordinary component"]:::partial --> planner["recursive-Nix planner drv"]:::partial
   planner --> ghcm["ghc -M Makefile"]:::implemented
   ghcm --> parse["GhcMakefile parse + topo sort"]:::implemented
-  lock["v1 lock extensions + source dirs"]:::partial --> classify["module plan + conservative TH class"]:::partial
+  lock["lowered extensions + source dirs"]:::partial --> classify["module plan + conservative TH class"]:::partial
   parse --> classify
   classify --> addsrc["nix store add-path per source"]:::implemented
   addsrc --> emit["nix derivation add"]:::implemented
@@ -530,9 +487,8 @@ setup behavior, and Cabal-accurate demotion rules are not yet general.
 
 ## Backpack
 
-The bootstrap planner can parse signatures, mixins, required modules, and
-expected instantiations into graph-plan artifacts. Fixtures exercise those
-shapes. The lock-backed builder does not yet create Cabal-accurate indefinite
+The Wasm planner reads signatures and mixins from the `.cabal` file and matches
+them to the instantiations Cabal solved. The lock-backed builder does not yet create Cabal-accurate indefinite
 and instantiated unit derivations.
 
 The target graph treats instantiations as independent units:
@@ -676,11 +632,12 @@ See [Architecture testing](ARCHITECTURE_TESTING.md) for row semantics and
 | Concern | Primary implementation | Status |
 |---|---|---|
 | Project API and lock lowering | `nix/lib.nix` | General ordinary-component path implemented |
-| Wasm invocation | `nix/shim.nix` | Implemented source/Cabal normalizer path |
-| Haskell Wasm normalizer | `planner-bin/src/Penance/WasmPlanner.hs` | Implemented bootstrap semantics |
-| Shared skeleton schema | `planner-bin/src/Penance/Skeleton.hs` | Implemented |
-| Root graph-plan builder | `nix/planner-drv.nix`, `planner-bin/src/Penance/Emit/Drv.hs` | Prototype |
-| Lock writer | `planner-bin/src/RepentMain.hs` | Fixture-capable v1 |
+| Wasm invocation | `nix/shim.nix`, `planner-bin/src/WasmBuiltinMain.hs` | Implemented |
+| `.cabal` interpretation | `planner-bin/src/Penance/Component.hs` | Implemented, shared by `repent` and Wasm |
+| Project lowering | `planner-bin/src/Penance/ProjectLowerer.hs` | Implemented |
+| Backpack links | `planner-bin/src/Penance/Backpack.hs` | Implemented |
+| Wasm table limit workaround | `nix/tools/split-wasm-table.pl` | Implemented |
+| Lock writer | `planner-bin/app/repent/Main.hs`, `planner-bin/src/Penance/Repent/Lock.hs` | Implemented |
 | `ghc -M` graph | `planner-bin/src/Penance/GhcMakefile.hs` | Implemented |
 | Module classification | `planner-bin/src/Penance/ModulePlan.hs` | Implemented conservative subset |
 | Dynamic derivation emission | `planner-bin/src/Penance/Dyndrv.hs` | Specialized fixture backend |
@@ -694,18 +651,14 @@ See [Architecture testing](ARCHITECTURE_TESTING.md) for row semantics and
 The intended migration preserves one dependency tree while replacing amber
 nodes from the roots downward:
 
-1. Extend the solver-produced package-level v1 lock into a unit-elaborated
-   lock that retains component IDs, flags, and direct unit edges.
-2. Make pure Nix and GHC-Wasm lowerers consume only that lock and return equal
-   attrsets.
-3. Generalize the static builder to exact Cabal unit semantics and Backpack.
-4. Connect per-unit `granularity` to the existing dynamic-derivation backend.
-5. Give static and module backends the same `iface`/`out` result contract.
-6. Build the cross, cache, MSC, and warp layers over those stable unit outputs.
+1. Generalize the static builder to exact Cabal unit semantics and Backpack.
+2. Connect per-unit `granularity` to the existing dynamic-derivation backend.
+3. Give static and module backends the same `iface`/`out` result contract.
+4. Build the cross, cache, MSC, and warp layers over those stable unit outputs.
 
 The kill switches remain part of the architecture: module granularity can fall
-back to unit granularity, Wasm lowering can fall back to pure Nix, and content
-addressing can fall back to input addressing while consuming the same lock.
+back to unit granularity, and content addressing
+can fall back to input addressing while consuming the same lock.
 
 ## Further reading
 

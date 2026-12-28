@@ -56,7 +56,7 @@
       "title": "Wasm and pure-Nix lowerer equality",
       "status": "proof",
       "comparison": "wasm-nix-lowerer-golden-equality",
-      "penanceAttr": "penanceLowererEquality",
+      "penanceAttr": "penanceLowererWasmProvenance",
       "haskellNixAttr": null,
       "required": true,
       "failure": null,
@@ -90,13 +90,13 @@
       "id": "M4-dynamic-derivation-emission",
       "milestone": "M4",
       "title": "Dynamic derivation emission convergence",
-      "status": "comparison",
+      "status": "proof",
       "comparison": "dynamic-derivation-emission-convergence",
       "penanceAttr": "penanceDyndrvEmissionProof",
-      "haskellNixAttr": "haskellNixBenchExe",
+      "haskellNixAttr": null,
       "required": true,
       "failure": null,
-      "notes": "The penance target runs real ghc -M, emits the module dynamic derivation graph twice with nix derivation add, compares the emitted root drv text, enforces a sub-2s planner bound, builds the dyndrv executable, and compares its output with the lock-built unit executable. The haskell.nix target is the same benchmark executable baseline."
+      "notes": "Runs ghc -M, emits the module derivation graph twice, compares the root derivations, bounds planner time, and compares the module-built program with the component-built one. haskell.nix emits no per-module derivations, so there is no counterpart to time."
     },
     {
       "id": "M4-module-cutoff-30",
@@ -108,19 +108,43 @@
       "haskellNixAttr": "haskellNixModuleCutoff30Exe",
       "required": true,
       "failure": null,
-      "notes": "Builds the committed thirty-module diamond fixture through the dyndrv module graph and compares it with a haskell.nix build of the same executable. Exact rebuild sets for body, export-shape, and no-op edits are enforced by rebuild-scenarios rows."
+      "notes": "The thirty-module fixture built by penanceProject with mode = \"module\" and by haskell.nix, both at -O0. Exact rebuild sets for edits are enforced by rebuild-scenarios rows."
     },
     {
       "id": "M4-hs-boot-th-classification",
       "milestone": "M4",
-      "title": "hs-boot ordering and Template Haskell classification",
+      "title": "hs-boot cycle and Template Haskell build",
       "status": "comparison",
-      "comparison": "hs-boot-th-classification",
-      "penanceAttr": "penanceHsBootThClassificationProof",
-      "haskellNixAttr": "haskellNixHsBootThSmoke",
+      "comparison": "hs-boot-th-build",
+      "penanceAttr": "penanceHsBootThDyndrv",
+      "haskellNixAttr": "haskellNixHsBootThExe",
       "required": true,
       "failure": null,
-      "notes": "The penance proof runs ghc -M and penance-plan on a committed fixture with a SOURCE-import cycle and a Template Haskell splice dependency, asserts the hs-boot node precedes the cycle, asserts the splice module is dbFull while the sibling and dependency are dbIface, and exposes the built dyndrv executable. The exact dependency-body rebuild behavior is enforced by the M4-hs-boot-th-dep-body-edit rebuild-scenarios row."
+      "notes": "The fixture with a SOURCE-import cycle and a Template Haskell splice, built by penanceProject with mode = \"module\" and by haskell.nix, both at -O0. M4-hs-boot-th-proof checks the classification."
+    },
+    {
+      "id": "M4-hs-boot-th-proof",
+      "milestone": "M4",
+      "title": "hs-boot ordering and Template Haskell classification",
+      "status": "proof",
+      "comparison": "hs-boot-th-classification",
+      "penanceAttr": "penanceHsBootThClassificationProof",
+      "haskellNixAttr": null,
+      "required": true,
+      "failure": null,
+      "notes": "Asserts that the hs-boot node precedes the cycle, that the splice module needs full object code, and that its sibling and dependency need interfaces only."
+    },
+    {
+      "id": "M4-granularity-equivalence",
+      "milestone": "M4",
+      "title": "Component and module builds agree",
+      "status": "proof",
+      "comparison": "granularity-equivalence",
+      "penanceAttr": "penanceGranularityEquivalence",
+      "haskellNixAttr": null,
+      "required": true,
+      "failure": null,
+      "notes": "Builds the benchmark program in component and module mode from one lock and compares their output."
     },
     {
       "id": "M5-backpack-rebuild-matrix",
@@ -215,8 +239,8 @@
       "penanceAttr": null,
       "haskellNixAttr": null,
       "required": true,
-      "failure": "The haskell.nix baseline suite now exercises the granularity switch through penanceProjectVariants, including byte-equal unit and module outputs from the same committed lock, but the total benchmark still lacks lowering, addressing, and cache-anchor switch coverage.",
-      "notes": "Keep this row failing until the remaining operational switches are covered by one matrix runner; the granularity axis is recorded in HN-project-variants-overrides."
+      "failure": "penanceGranularityEquivalence compares the granularity switch on one lock, but nothing covers the addressing and cache-anchor switches.",
+      "notes": "Keep this row failing until one matrix runner covers the remaining operational switches."
     },
     {
       "id": "C9-nix-version-canary",

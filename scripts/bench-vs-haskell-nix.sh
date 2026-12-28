@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Evaluating penance needs builtins.wasm.
+export NIX_CONFIG="extra-experimental-features = wasm-builtin ca-derivations
+${NIX_CONFIG:-}"
+
 nix_bin="${PENANCE_NIX_BIN:-nix}"
 system="${1:-$("$nix_bin" eval --raw --impure --expr builtins.currentSystem)}"
 flake_ref="${PENANCE_BENCH_FLAKE:-path:.}"

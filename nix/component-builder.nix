@@ -1,16 +1,24 @@
 {
   lib,
+  # This function itself, for building instantiations.
+  buildLocalLibrary,
   pkgs,
   ifaceCanonicalizer,
   modulePath,
   componentDependencyNames,
   componentFlagValues,
+  componentUnitBuilds,
+  hasDefiniteLibrary,
   stdDevGhcOptions,
+  parallelMakeFlags,
+  seedObjectsFor,
   componentSourceProjection,
   shellArrayLines,
   heredocLines,
   composePackageDb,
+  contentAddressedAttrs,
   componentExtensionFlags,
+  componentCabalGhcOptions,
   componentNeedsFullDb,
   componentHaskellForeignFlags,
   componentCCompileFlags,
@@ -31,15 +39,49 @@
   componentBuilds,
   packageBuilds,
   externalContext,
-  contentAddressed,
   dependencyOptions,
-}:
+  # The same component built from an earlier source tree, or null.
+  previous ? null,
+  # Keep GHC's output for a later build's `previous`.
+  keepObjects ? false,
+}@args:
 let
   inherit (dependencyOptions) buildInputs nativeBuildInputs;
   inherit (component) unitId;
+  # Backpack. A library with signatures is indefinite and is only typechecked;
+  # `instantiate` builds it with the holes filled. `component.instantiation` is
+  # set on such a build.
+  signatures = component.signatures or [ ];
+  instantiation = component.instantiation or null;
+  indefinite = signatures != [ ] && instantiation == null;
+  holeBuilds = lib.unique (
+    map (hole: packageBuilds.${hole.package}.components.${hole.component}) (
+      lib.optionals (instantiation != null) (builtins.attrValues instantiation.holes)
+    )
+  );
+  holeAssignments = lib.concatStringsSep "," (
+    map (
+      signature:
+      if indefinite then
+        "${signature}=<${signature}>"
+      else
+        "${signature}=${instantiation.holes.${signature}.unitId}:${instantiation.holes.${signature}.module}"
+    ) signatures
+  );
+  backpackFlags = lib.optionals (signatures != [ ]) [
+    "-this-component-id"
+    component.indefiniteUnitId or unitId
+    "-instantiated-with"
+    holeAssignments
+  ];
+  unitBuilds =
+    map (unit: unit.build) (componentUnitBuilds {
+      inherit component packageBuilds;
+    })
+    ++ holeBuilds;
   sourceDirs = component.sourceDirs or [ "." ];
   moduleNames = component.modules or [ ];
-  modulePaths = map modulePath moduleNames;
+  modulePaths = map modulePath (moduleNames ++ signatures);
   dependencyNames = componentDependencyNames component;
   compileLocalDbAttr = if componentNeedsFullDb component then "dbFull" else "dbIface";
   flagValues = componentFlagValues {
@@ -51,13 +93,24 @@ let
       packageBuilds
       ;
     localDbAttr = compileLocalDbAttr;
+    spliceDepends = component.spliceDepends or null;
   };
   flags =
     flagValues.flags
+    ++ lib.concatMap (build: [
+      "-package-db"
+      "${build.${compileLocalDbAttr}}/lib/package.conf.d"
+    ]) holeBuilds
+    # GHC checks each implementation against the indefinite library's signatures.
+    ++ lib.optionals (instantiation != null) [
+      "-package-db"
+      "${componentBuilds.${component.name}}/lib/package.conf.d"
+    ]
     ++ componentExtensionFlags component
     ++ componentHaskellForeignFlags component
     ++ map (input: "-I${lib.getDev input}/include") buildInputs
     ++ stdDevGhcOptions
+    ++ componentCabalGhcOptions component
     ++ ghcOptions;
   cSources = component.cSources or [ ];
   cCompileFlags =
@@ -66,19 +119,23 @@ let
     externalUnitId: "${externalContext.slices.${externalUnitId}}/lib/package.conf.d"
   ) flagValues.closureHackageUnitIds;
   localDeps = builtins.filter (
-    name: name != pkg.name && builtins.hasAttr name packageBuilds
+    name:
+    name != pkg.name
+    && builtins.hasAttr name packageBuilds
+    && hasDefiniteLibrary packageBuilds.${name}.components
   ) dependencyNames;
-  localIfaceConfDirs = map (
-    package: "${packageBuilds.${package}.components.lib.dbIface}/lib/package.conf.d"
-  ) localDeps;
-  localFullConfDirs = map (
-    package: "${packageBuilds.${package}.components.lib.dbFull}/lib/package.conf.d"
-  ) localDeps;
+  localIfaceConfDirs =
+    map (package: "${packageBuilds.${package}.components.lib.dbIface}/lib/package.conf.d") localDeps
+    ++ map (build: "${build.dbIface}/lib/package.conf.d") unitBuilds;
+  localFullConfDirs =
+    map (package: "${packageBuilds.${package}.components.lib.dbFull}/lib/package.conf.d") localDeps
+    ++ map (build: "${build.dbFull}/lib/package.conf.d") unitBuilds;
   dependencyConfDirs = hackageConfDirs ++ localIfaceConfDirs;
   registrationDbFlags = lib.concatMap (confDir: [
     "--package-db"
     confDir
   ]) dependencyConfDirs;
+  binutils = "${pkgs.stdenv.cc.bintools.bintools}/bin";
   projectedSource = componentSourceProjection srcPath pkg component;
   nativeLinkFlags =
     componentLinkFlags projectedSource component
@@ -94,15 +151,33 @@ let
     test -n "$dependency_id"
     depends+=("$dependency_id")
   '') flagValues.directHackageUnitIds;
-  localDependsShell = lib.concatMapStringsSep "\n" (package: ''
-    depends+=("$(ghc-pkg --package-db ${
-      packageBuilds.${package}.components.lib.dbIface
-    }/lib/package.conf.d field ${lib.escapeShellArg package} id --simple-output)")
-  '') localDeps;
-  packageName = "penance-${sanitizeName pkg.name}-${sanitizeName component.name}";
+  localDependsShell =
+    lib.concatMapStringsSep "\n" (package: ''
+      depends+=("$(ghc-pkg --package-db ${
+        packageBuilds.${package}.components.lib.dbIface
+      }/lib/package.conf.d field ${lib.escapeShellArg package} id --simple-output)")
+    '') localDeps
+    + lib.concatMapStrings (build: ''
+      depends+=(${lib.escapeShellArg build.unitId})
+    '') unitBuilds;
+  seed = seedObjectsFor {
+    inherit
+      hpkgs
+      externalContext
+      component
+      previous
+      flagValues
+      dependencyOptions
+      ;
+    ghcOptions = componentCabalGhcOptions component ++ ghcOptions;
+    modules = moduleNames;
+  };
+  packageName =
+    "penance-${sanitizeName pkg.name}-${sanitizeName component.name}"
+    + lib.optionalString (instantiation != null) "-${lib.last (lib.splitString "+" unitId)}";
   canonicalizer =
     if ifaceCanonicalizer == null then
-      throw "penanceProject: lock-backed libraries require ifaceCanonicalizer"
+      throw "penanceProject: libraries require ifaceCanonicalizer"
     else
       ifaceCanonicalizer;
   libDrv =
@@ -112,7 +187,8 @@ let
           outputs = [
             "out"
             "iface"
-          ];
+          ]
+          ++ lib.optional keepObjects "objects";
           nativeBuildInputs = [
             hpkgs.ghc
             canonicalizer
@@ -122,11 +198,8 @@ let
           inherit buildInputs;
           passthru.localDependencyDb = compileLocalDbAttr;
         }
-        // lib.optionalAttrs contentAddressed {
-          __contentAddressed = true;
-          outputHashMode = "recursive";
-          outputHashAlgo = "sha256";
-        }
+        // seed.attrs
+        // contentAddressedAttrs
       )
       ''
                 mkdir -p "$out/lib" "$iface/lib/ghc/${unitId}" build foreign-build
@@ -140,8 +213,9 @@ let
           ++ [
             "-this-unit-id"
             unitId
-            "-dynamic-too"
           ]
+          ++ lib.optional (!indefinite) "-dynamic-too"
+          ++ backpackFlags
           ++ map (dir: "-i${dir}") sourceDirs
           ++ [
             "-odir"
@@ -174,21 +248,44 @@ let
                   test -n "$module_path" || continue
                   found=""
                   while IFS= read -r source_dir; do
-                    candidate="$source_dir/$module_path"
-                    if [ -f "$candidate" ]; then
-                      found="$candidate"
-                      break
-                    fi
+                    for candidate in "$source_dir/$module_path" "$source_dir/''${module_path%.hs}.lhs" "$source_dir/''${module_path%.hs}.hsig"; do
+                      if [ -f "$candidate" ]; then
+                        found="$candidate"
+                        break 2
+                      fi
+                    done
                   done <<'SOURCE_DIRS'
         ${heredocLines sourceDirs}
         SOURCE_DIRS
-                  test -n "$found"
+                  if [ -z "$found" ]; then
+                    echo "penanceProject: no source found for module $module_path" >&2
+                    exit 1
+                  fi
                   module_sources+=("$found")
                 done <<'MODULES'
         ${heredocLines modulePaths}
         MODULES
 
-                ghc --make -no-link "''${common_flags[@]}" "''${module_sources[@]}"
+                ${lib.optionalString indefinite ''
+                  ghc --make -no-link -fno-code -fwrite-interface "''${common_flags[@]}" "''${module_sources[@]}"
+                  cp -R ../build "$out/lib/interfaces"
+                  mkdir -p "$out/lib/package.conf.d"
+                  cat > "$out/lib/package.conf.d/${unitId}.conf" <<CONF
+                  name: ${pkg.name}
+                  version: ${pkg.version}
+                  id: ${unitId}
+                  key: ${unitId}
+                  indefinite: True
+                  instantiated-with: ${holeAssignments}
+                  signatures: ${lib.concatStringsSep " " signatures}
+                  exposed: True
+                  exposed-modules: ${lib.concatStringsSep " " moduleNames}
+                  import-dirs: $out/lib/interfaces
+                  CONF
+                  ghc-pkg --package-db "$out/lib/package.conf.d" recache
+                  exit 0
+                ''}
+                ${seed.script}ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "''${module_sources[@]}"${lib.optionalString keepObjects "\ncp -a ../build \"$objects\""}
 
                 c_flags=(
         ${shellArrayLines cCompileFlags}
@@ -213,13 +310,9 @@ let
                     ;;
                 esac
 
-                (cd ../build && find . \( -name '*.hi' -o -name '*.dyn_hi' \) -type f | sort | while IFS= read -r hi; do
-                  mkdir -p "$iface/lib/ghc/${unitId}/$(dirname "$hi")"
-                  penance-iface-canon \
-                    --input "$PWD/''${hi#./}" \
-                    --output "$iface/lib/ghc/${unitId}/$hi" \
-                    --expect-version "$iface_version"
-                done)
+                # Dependents stop at an interface that did not change.
+                penance-iface-canon --tree "$(cd ../build && pwd)" "$iface/lib/ghc/${unitId}" \
+                  --expect-version "$iface_version"
                 find ../build -name '*.o' -type f | sort > "$TMPDIR/objects"
                 object_args=()
                 while IFS= read -r object; do
@@ -230,7 +323,7 @@ let
                   test -n "$object" || continue
                   object_args+=("$object")
                 done < <(find ../foreign-build -name '*.o' -type f | sort)
-                ${pkgs.stdenv.cc.bintools.bintools}/bin/ar rcs "$out/lib/libHS${unitId}.a" "''${object_args[@]}"
+                ${binutils}/ar rcs "$out/lib/libHS${unitId}.a" "''${object_args[@]}"
 
                 find ../build -name '*.dyn_o' -type f | sort > "$TMPDIR/dynamic-objects"
                 dynamic_object_args=()
@@ -251,8 +344,23 @@ let
                 native_link_flags=(
         ${shellArrayLines nativeLinkFlags}
                 )
+                shared_library="libHS${unitId}-ghc''${compiler_version}.$shared_suffix"
+        ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+          # A splice loads this library after the local libraries it uses, and finds
+          # their symbols only if it names them. Linking them would make it depend
+          # on their code, so each provides an empty library with the same name.
+          ${binutils}/as -o "$TMPDIR/empty.o" /dev/null
+          ${binutils}/ld -shared -soname "$shared_library" -o "$iface/lib/$shared_library.name" "$TMPDIR/empty.o"
+          native_link_flags+=(-optl-Wl,--no-as-needed)
+          for conf_dir in ${lib.escapeShellArgs localIfaceConfDirs}; do
+            for name in "$(dirname "$conf_dir")"/*.name; do
+              test ! -e "$name" || native_link_flags+=("-optl$name")
+            done
+          done
+          native_link_flags+=(-optl-Wl,--as-needed)
+        ''}
                 ghc "''${common_flags[@]}" "''${native_link_flags[@]}" -shared -dynamic "''${dynamic_object_args[@]}" \
-                  -o "$out/lib/libHS${unitId}-ghc''${compiler_version}.$shared_suffix"
+                  -o "$out/lib/$shared_library"
 
                 depends=()
         ${lib.concatMapStringsSep "\n" (packageName: ''
@@ -267,7 +375,7 @@ let
         name: ${pkg.name}
         version: ${pkg.version}
         id: ${unitId}
-        key: ${unitId}
+        key: ${unitId}${lib.optionalString (signatures != [ ]) "\ninstantiated-with: ${holeAssignments}"}
         exposed: True
         exposed-modules: ${lib.concatStringsSep " " moduleNames}
         import-dirs: $iface/lib/ghc/${unitId}
@@ -284,7 +392,7 @@ let
         name: ${pkg.name}
         version: ${pkg.version}
         id: ${unitId}
-        key: ${unitId}
+        key: ${unitId}${lib.optionalString (signatures != [ ]) "\ninstantiated-with: ${holeAssignments}"}
         exposed: True
         exposed-modules: ${lib.concatStringsSep " " moduleNames}
         import-dirs: $iface/lib/ghc/${unitId}
@@ -333,14 +441,41 @@ let
                 printf '%s\n' "$metadata" > "$out/metadata.json"
                 printf '%s\n' "$metadata" > "$iface/metadata.json"
       '';
-  dbIface = composePackageDb hpkgs contentAddressed "${packageName}-dbIface" (
+  dbIface = composePackageDb hpkgs "${packageName}-dbIface" (
     hackageConfDirs ++ localIfaceConfDirs ++ [ "${libDrv.iface}/lib/package.conf.d" ]
-  ) [ ];
-  dbFull = composePackageDb hpkgs contentAddressed "${packageName}-dbFull" (
+  );
+  dbFull = composePackageDb hpkgs "${packageName}-dbFull" (
     hackageConfDirs ++ localFullConfDirs ++ [ "${libDrv}/lib/package.conf.d" ]
-  ) [ dbIface ];
+  );
 in
 libDrv
 // {
-  inherit dbIface dbFull;
+  inherit
+    dbIface
+    dbFull
+    indefinite
+    unitId
+    ;
+}
+// lib.optionalAttrs keepObjects {
+  seed = {
+    inherit unitId;
+    inherit (hpkgs) ghc;
+    inherit (libDrv) objects;
+    source = projectedSource;
+  };
+}
+// lib.optionalAttrs indefinite {
+  instantiate =
+    filled:
+    buildLocalLibrary (
+      args
+      // {
+        component = component // {
+          inherit (filled) unitId;
+          indefiniteUnitId = unitId;
+          instantiation = filled;
+        };
+      }
+    );
 }

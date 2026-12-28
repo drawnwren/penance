@@ -77,23 +77,21 @@ forAllSystems (
   in
   {
     inherit (groups.tooling)
-      penanceLowererEquality
       penanceLowererWasmProvenance
       penanceComponentQualifiedDependencies
       penanceUnitCacheIsolation
       plannerBin
       penanceDocs
       penanceIfaceCanonicalizerProof
+      penanceParallelDeterminismProof
       ghcWasmIfaceCanonicalizer
       ghcWasmIfaceCanonicalizerBuilt
       ghcWasmPlanner
-      plannerNormalizerNative
       ;
 
     inherit (groups.penance)
-      backpackMultiInstanceModule
-      backpackSignaturesModule
       cSourcesExecutable
+      penanceBackpackInstances
       penanceBackpackReal
       penanceBenchChecks
       penanceBenchDevShell
@@ -101,7 +99,7 @@ forAllSystems (
       penanceBenchSurface
       penanceBenchBenchmarkViaLock
       penanceBenchLibViaLock
-      penanceBenchO0ViaLock
+      penanceBenchO1ViaLock
       penanceBenchShell
       penanceBenchTestViaLock
       penanceBenchViaLock
@@ -116,7 +114,6 @@ forAllSystems (
       penanceBenchModule
       penanceSimpleLibViaLock
       penanceStackageStateVar
-      simpleLibComponent
       ;
 
     inherit (groups.haskellNixBaselines)
@@ -124,7 +121,6 @@ forAllSystems (
       haskellNixBenchChecks
       haskellNixBenchExe
       haskellNixBenchPlan
-      haskellNixBenchPlanMaterialized
       haskellNixBenchShell
       haskellNixBenchSurface
       haskellNixHackageStateVar
@@ -162,6 +158,7 @@ forAllSystems (
       penanceHsBootThClassificationProof
       penanceHsBootThDyndrv
       penanceHsBootThDyndrvPlanner
+      penanceGranularityEquivalence
       penanceModuleGranularBench
       penanceProbePlanner
       penanceProbePlannerConsumer
@@ -177,13 +174,14 @@ forAllSystems (
       haskellNixMscBundle
       haskellNixProjectVariants
       haskellNixWarpBaseline
+      haskellNixMaterializedManifest
       penanceLockCacheManifest
       penanceMscBundle
       penanceProjectVariants
       penanceWarpLoop
       ;
 
-    default = groups.tooling.plannerNormalizerNative;
+    default = groups.tooling.repentTool;
     docs = groups.tooling.penanceDocs;
     repent = groups.tooling.repentTool;
   }

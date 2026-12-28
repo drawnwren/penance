@@ -55,24 +55,24 @@
       "milestone": "M4",
       "title": "Module-granular path on Template Haskell benchmark",
       "status": "comparison",
-      "comparison": "penance-dyndrv-module-build-vs-haskell-nix-real-build",
+      "comparison": "penance-module-build-vs-haskell-nix-real-build",
       "penanceAttr": "penanceBenchDyndrv",
       "haskellNixAttr": "haskellNixBenchExe",
       "required": true,
       "failure": null,
-      "notes": "The penance target runs a content-addressed recursive-Nix planner that emits real per-module object derivations, GHC-Wasm interface-canonicalizer derivations, and a final assemble derivation. Exact rebuild-cutoff assertions are tracked by the M4 rebuild-scenarios rows."
+      "notes": "The program built by penanceProject with mode = \"module\": a recursive-Nix planner emits one content-addressed derivation per module and an assemble derivation. haskell.nix builds the same program. Both use -O0. Exact rebuild cutoffs are tracked by the M4 rebuild-scenarios rows."
     },
     {
       "id": "M5-backpack",
       "milestone": "M5",
       "title": "First-class Backpack instantiation graph",
       "status": "comparison",
-      "comparison": "penance-real-backpack-build-vs-haskell-nix-real-backpack-build",
+      "comparison": "penance-backpack-build-vs-haskell-nix-backpack-build",
       "penanceAttr": "penanceBackpackReal",
       "haskellNixAttr": "haskellNixBackpackExe",
       "required": true,
       "failure": null,
-      "notes": "Real Cabal Backpack fixture with one indefinite library, two implementation libraries, and two executable instantiations compared with the haskell.nix executable build."
+      "notes": "penanceProject and haskell.nix each build list-user: one indefinite library, one implementation library, and the instantiation. Both use -O0. penanceBackpackInstances also builds the second instantiation and runs both programs."
     },
     {
       "id": "M6-cross-aarch64",
@@ -84,7 +84,7 @@
       "haskellNixAttr": "haskellNixProjectCrossAarch64",
       "required": true,
       "failure": null,
-      "notes": "Compiles the same Haskell executable for aarch64-linux with the same cross GHC: penance invokes the compiler directly, while the haskell.nix baseline uses projectCross and Cabal Setup machinery. Both outputs are checked as real aarch64 ELF executables."
+      "notes": "penanceProject with compilerPackages set to the cross GHC, against haskell.nix projectCross with the same cross GHC and -fllvm. Both outputs are checked as aarch64 ELF executables."
     },
     {
       "id": "M7-msc",

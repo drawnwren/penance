@@ -1,0 +1,11 @@
+# Excerpt from https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/3/27.yaml
+# Resolver: nightly-2026-03-27
+# Fetched: 2026-12-27
+resolver:
+  compiler: ghc-9.12.3
+packages:
+- hackage: StateVar-1.2.2@sha256:3c022c00485fe165e3080d5da6b3ca9c9b02f62c5deebc584d1b3d1309ce673e,1673
+  pantry-tree:
+    sha256: 204cac98219e99334f47b12c565945611748ea03a4d629273dd697d738bcfd7f
+    size: 314
+publish-time: 2026-03-27T07:39:08.05631086Z

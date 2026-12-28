@@ -1,12 +1,12 @@
 {
-  "compiler": "ghc-9.10.2",
+  "compiler": "ghc-9.12.3",
   "externalUnits": [
     {
       "component": "lib",
       "depends": [
-        "base-4.20.1.0-79d1",
-        "stm-2.5.3.1-bfb7",
-        "transformers-0.6.1.1-a285"
+        "base-4.21.1.0-3db1",
+        "stm-2.5.3.1-bcab",
+        "transformers-0.6.1.2-7ba4"
       ],
       "exeDepends": [],
       "flagHash": "6e46dd10defc",
@@ -20,13 +20,13 @@
       },
       "source": "hackage",
       "style": "global",
-      "unitId": "SttVr-1.2.2-46078fcf",
+      "unitId": "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
       "version": "1.2.2"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1"
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -34,14 +34,14 @@
       "name": "array",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "array-0.5.8.0-72bb",
+      "unitId": "array-0.5.8.0-e083",
       "version": "0.5.8.0"
     },
     {
       "component": null,
       "depends": [
-        "ghc-internal-9.1002.0-d099",
-        "ghc-prim-0.12.0-71e8"
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -49,13 +49,13 @@
       "name": "base",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "base-4.20.1.0-79d1",
-      "version": "4.20.1.0"
+      "unitId": "base-4.21.1.0-3db1",
+      "version": "4.21.1.0"
     },
     {
       "component": null,
       "depends": [
-        "ghc-prim-0.12.0-71e8"
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -63,14 +63,14 @@
       "name": "ghc-bignum",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-bignum-1.3-a616",
+      "unitId": "ghc-bignum-1.3-f0ca",
       "version": "1.3"
     },
     {
       "component": null,
       "depends": [
-        "ghc-bignum-1.3-a616",
-        "ghc-prim-0.12.0-71e8",
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
         "rts-1.0.2"
       ],
       "exeDepends": [],
@@ -79,8 +79,8 @@
       "name": "ghc-internal",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-internal-9.1002.0-d099",
-      "version": "9.1002.0"
+      "unitId": "ghc-internal-9.1203.0-81dd",
+      "version": "9.1203.0"
     },
     {
       "component": null,
@@ -93,8 +93,8 @@
       "name": "ghc-prim",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-prim-0.12.0-71e8",
-      "version": "0.12.0"
+      "unitId": "ghc-prim-0.13.0-8d27",
+      "version": "0.13.0"
     },
     {
       "component": null,
@@ -111,8 +111,8 @@
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-72bb",
-        "base-4.20.1.0-79d1"
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -120,13 +120,13 @@
       "name": "stm",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "stm-2.5.3.1-bfb7",
+      "unitId": "stm-2.5.3.1-bcab",
       "version": "2.5.3.1"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1"
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -134,46 +134,41 @@
       "name": "transformers",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "transformers-0.6.1.1-a285",
-      "version": "0.6.1.1"
+      "unitId": "transformers-0.6.1.2-7ba4",
+      "version": "0.6.1.2"
     }
   ],
   "indexState": "2026-02-01T00:00:00Z",
+  "instantiatedUnits": [],
   "packages": [
     {
       "cabalFile": "lock-external.cabal",
       "components": [
         {
-          "defaultExtensions": [],
           "dependencies": [
             "StateVar >=1.2 && <1.3",
             "base >=4.20 && <5"
           ],
           "externalDepends": [
-            "SttVr-1.2.2-46078fcf",
-            "base-4.20.1.0-79d1"
+            "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
+            "base-4.21.1.0-3db1"
           ],
           "externalExeDepends": [],
-          "kind": "executable",
-          "main": "Main.hs",
-          "modules": [
-            "Main.hs"
-          ],
           "name": "exe:lock-external",
-          "needsFullDb": false,
-          "signatures": [],
-          "sourceDirs": [
-            "app"
-          ],
+          "toolDependencies": [],
           "unitId": "lock-external-0.1.0.0-inplace-lock-external"
         }
       ],
+      "flags": {},
       "name": "lock-external",
       "path": ".",
-      "setupType": "Simple",
       "version": "0.1.0.0"
     }
   ],
+  "platform": {
+    "arch": "x86_64",
+    "os": "linux"
+  },
   "project": {
     "cabalProject": "cabal.project",
     "packages": [
@@ -182,5 +177,5 @@
     "pathBase": "project-root",
     "root": "."
   },
-  "schema": "penance/lock/2"
+  "schema": "penance/lock/3"
 }

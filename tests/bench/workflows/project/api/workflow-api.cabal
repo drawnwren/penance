@@ -1,0 +1,43 @@
+cabal-version: 3.0
+name: workflow-api
+version: 0.1.0.0
+build-type: Simple
+license: NONE
+
+library
+  hs-source-dirs: src
+  default-language: Haskell2010
+  exposed-modules:
+    Workflow.Api.M01
+    Workflow.Api.M02
+    Workflow.Api.M03
+    Workflow.Api.M04
+    Workflow.Api.M05
+    Workflow.Api.M06
+    Workflow.Api.M07
+    Workflow.Api.M08
+    Workflow.Api.M09
+    Workflow.Api.M10
+    Workflow.Api.M11
+    Workflow.Api.M12
+    Workflow.Api.M13
+    Workflow.Api.M14
+    Workflow.Api.M15
+    Workflow.Api.M16
+    Workflow.Api.M17
+    Workflow.Api.M18
+    Workflow.Api.M19
+    Workflow.Api.M20
+    Workflow.Api.M21
+    Workflow.Api.M22
+    Workflow.Api.M23
+    Workflow.Api.M24
+    Workflow.Api.M25
+  build-depends:
+    base >=4.20 && <5,
+    aeson,
+    containers,
+    lens,
+    text,
+    servant,
+    workflow-domain

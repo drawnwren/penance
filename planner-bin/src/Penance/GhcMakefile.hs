@@ -176,7 +176,7 @@ isBootObjectTarget path =
 
 isHaskellSource :: FilePath -> Bool
 isHaskellSource path =
-  ".hs" `isSuffixOf` path || ".lhs" `isSuffixOf` path || ".hs-boot" `isSuffixOf` path
+  ".hs" `isSuffixOf` path || ".lhs" `isSuffixOf` path || ".hs-boot" `isSuffixOf` path || ".lhs-boot" `isSuffixOf` path
 
 isHiDependency :: FilePath -> Bool
 isHiDependency path =

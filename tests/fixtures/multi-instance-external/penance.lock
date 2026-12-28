@@ -1,10 +1,10 @@
 {
-  "compiler": "ghc-9.10.3",
+  "compiler": "ghc-9.12.3",
   "externalUnits": [
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d"
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -12,14 +12,14 @@
       "name": "array",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "array-0.5.8.0-060d",
+      "unitId": "array-0.5.8.0-e083",
       "version": "0.5.8.0"
     },
     {
       "component": null,
       "depends": [
-        "ghc-internal-9.1003.0-2b2d",
-        "ghc-prim-0.12.0-d847"
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -27,16 +27,16 @@
       "name": "base",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "base-4.20.2.0-921d",
-      "version": "4.20.2.0"
+      "unitId": "base-4.21.1.0-3db1",
+      "version": "4.21.1.0"
     },
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-060d",
-        "base-4.20.2.0-921d",
-        "bytestring-0.12.2.0-9282",
-        "containers-0.7-814e"
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3"
       ],
       "exeDepends": [],
       "flags": {},
@@ -44,16 +44,16 @@
       "name": "binary",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "binary-0.8.9.3-63a5",
+      "unitId": "binary-0.8.9.3-e44a",
       "version": "0.8.9.3"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "deepseq-1.5.0.0-4637",
-        "ghc-prim-0.12.0-d847",
-        "template-haskell-2.22.0.0-1cd0"
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "template-haskell-2.23.0.0-69f2"
       ],
       "exeDepends": [],
       "flags": {},
@@ -61,16 +61,16 @@
       "name": "bytestring",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "bytestring-0.12.2.0-9282",
+      "unitId": "bytestring-0.12.2.0-9608",
       "version": "0.12.2.0"
     },
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-060d",
-        "base-4.20.2.0-921d",
-        "deepseq-1.5.0.0-4637",
-        "template-haskell-2.22.0.0-1cd0"
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "template-haskell-2.23.0.0-69f2"
       ],
       "exeDepends": [],
       "flags": {},
@@ -78,15 +78,14 @@
       "name": "containers",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "containers-0.7-814e",
+      "unitId": "containers-0.7-fae3",
       "version": "0.7"
     },
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-060d",
-        "base-4.20.2.0-921d",
-        "ghc-prim-0.12.0-d847"
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -94,17 +93,17 @@
       "name": "deepseq",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "deepseq-1.5.0.0-4637",
-      "version": "1.5.0.0"
+      "unitId": "deepseq-1.5.1.0-1779",
+      "version": "1.5.1.0"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "mtl-2.3.1-dda5",
-        "stm-2.5.3.1-05d1",
-        "template-haskell-2.22.0.0-1cd0",
-        "transformers-0.6.1.1-1d32"
+        "base-4.21.1.0-3db1",
+        "mtl-2.3.1-bbaa",
+        "stm-2.5.3.1-bcab",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4"
       ],
       "exeDepends": [],
       "flags": {},
@@ -112,18 +111,18 @@
       "name": "exceptions",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "exceptions-0.10.9-bb1b",
-      "version": "0.10.9"
+      "unitId": "exceptions-0.10.10-5eff",
+      "version": "0.10.10"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "bytestring-0.12.2.0-9282",
-        "deepseq-1.5.0.0-4637",
-        "exceptions-0.10.9-bb1b",
-        "os-string-2.0.7-9827",
-        "template-haskell-2.22.0.0-1cd0"
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "exceptions-0.10.10-5eff",
+        "os-string-2.0.8-ab1f",
+        "template-haskell-2.23.0.0-69f2"
       ],
       "exeDepends": [],
       "flags": {},
@@ -131,13 +130,13 @@
       "name": "filepath",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "filepath-1.5.4.0-fa3d",
+      "unitId": "filepath-1.5.4.0-26c7",
       "version": "1.5.4.0"
     },
     {
       "component": null,
       "depends": [
-        "ghc-prim-0.12.0-d847"
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -145,13 +144,16 @@
       "name": "ghc-bignum",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-bignum-1.3-afd6",
+      "unitId": "ghc-bignum-1.3-f0ca",
       "version": "1.3"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d"
+        "base-4.21.1.0-3db1",
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27",
+        "pretty-1.1.3.6-8ecb"
       ],
       "exeDepends": [],
       "flags": {},
@@ -159,14 +161,14 @@
       "name": "ghc-boot-th",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-boot-th-9.10.3-795c",
-      "version": "9.10.3"
+      "unitId": "ghc-boot-th-9.12.3-430d",
+      "version": "9.12.3"
     },
     {
       "component": null,
       "depends": [
-        "ghc-bignum-1.3-afd6",
-        "ghc-prim-0.12.0-d847",
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
         "rts-1.0.2"
       ],
       "exeDepends": [],
@@ -175,8 +177,8 @@
       "name": "ghc-internal",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-internal-9.1003.0-2b2d",
-      "version": "9.1003.0"
+      "unitId": "ghc-internal-9.1203.0-81dd",
+      "version": "9.1203.0"
     },
     {
       "component": null,
@@ -189,21 +191,21 @@
       "name": "ghc-prim",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-prim-0.12.0-d847",
-      "version": "0.12.0"
+      "unitId": "ghc-prim-0.13.0-8d27",
+      "version": "0.13.0"
     },
     {
       "component": "lib",
       "depends": [
-        "base-4.20.2.0-921d",
-        "bytestring-0.12.2.0-9282",
-        "containers-0.7-814e",
-        "deepseq-1.5.0.0-4637",
-        "filepath-1.5.4.0-fa3d",
-        "ghc-bignum-1.3-afd6",
-        "ghc-prim-0.12.0-d847",
-        "os-string-2.0.7-9827",
-        "text-2.1.3-33cb"
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "filepath-1.5.4.0-26c7",
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
+        "os-string-2.0.8-ab1f",
+        "text-2.1.3-7fb8"
       ],
       "exeDepends": [],
       "flagHash": "6f8be4a0ae14",
@@ -226,15 +228,15 @@
     {
       "component": "lib",
       "depends": [
-        "base-4.20.2.0-921d",
-        "bytestring-0.12.2.0-9282",
-        "containers-0.7-814e",
-        "deepseq-1.5.0.0-4637",
-        "filepath-1.5.4.0-fa3d",
-        "ghc-bignum-1.3-afd6",
-        "ghc-prim-0.12.0-d847",
-        "os-string-2.0.7-9827",
-        "text-2.1.3-33cb"
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "filepath-1.5.4.0-26c7",
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
+        "os-string-2.0.8-ab1f",
+        "text-2.1.3-7fb8"
       ],
       "exeDepends": [],
       "flagHash": "e220fd26ddd4",
@@ -257,8 +259,8 @@
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "transformers-0.6.1.1-1d32"
+        "base-4.21.1.0-3db1",
+        "transformers-0.6.1.2-7ba4"
       ],
       "exeDepends": [],
       "flags": {},
@@ -266,17 +268,17 @@
       "name": "mtl",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "mtl-2.3.1-dda5",
+      "unitId": "mtl-2.3.1-bbaa",
       "version": "2.3.1"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "bytestring-0.12.2.0-9282",
-        "deepseq-1.5.0.0-4637",
-        "exceptions-0.10.9-bb1b",
-        "template-haskell-2.22.0.0-1cd0"
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "exceptions-0.10.10-5eff",
+        "template-haskell-2.23.0.0-69f2"
       ],
       "exeDepends": [],
       "flags": {},
@@ -284,15 +286,15 @@
       "name": "os-string",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "os-string-2.0.7-9827",
-      "version": "2.0.7"
+      "unitId": "os-string-2.0.8-ab1f",
+      "version": "2.0.8"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "deepseq-1.5.0.0-4637",
-        "ghc-prim-0.12.0-d847"
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -300,7 +302,7 @@
       "name": "pretty",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "pretty-1.1.3.6-f8b6",
+      "unitId": "pretty-1.1.3.6-8ecb",
       "version": "1.1.3.6"
     },
     {
@@ -318,8 +320,8 @@
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-060d",
-        "base-4.20.2.0-921d"
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -327,16 +329,15 @@
       "name": "stm",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "stm-2.5.3.1-05d1",
+      "unitId": "stm-2.5.3.1-bcab",
       "version": "2.5.3.1"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d",
-        "ghc-boot-th-9.10.3-795c",
-        "ghc-prim-0.12.0-d847",
-        "pretty-1.1.3.6-f8b6"
+        "base-4.21.1.0-3db1",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-internal-9.1203.0-81dd"
       ],
       "exeDepends": [],
       "flags": {},
@@ -344,19 +345,19 @@
       "name": "template-haskell",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "template-haskell-2.22.0.0-1cd0",
-      "version": "2.22.0.0"
+      "unitId": "template-haskell-2.23.0.0-69f2",
+      "version": "2.23.0.0"
     },
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-060d",
-        "base-4.20.2.0-921d",
-        "binary-0.8.9.3-63a5",
-        "bytestring-0.12.2.0-9282",
-        "deepseq-1.5.0.0-4637",
-        "ghc-prim-0.12.0-d847",
-        "template-haskell-2.22.0.0-1cd0"
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "template-haskell-2.23.0.0-69f2"
       ],
       "exeDepends": [],
       "flags": {},
@@ -364,13 +365,13 @@
       "name": "text",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "text-2.1.3-33cb",
+      "unitId": "text-2.1.3-7fb8",
       "version": "2.1.3"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.2.0-921d"
+        "base-4.21.1.0-3db1"
       ],
       "exeDepends": [],
       "flags": {},
@@ -378,70 +379,55 @@
       "name": "transformers",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "transformers-0.6.1.1-1d32",
-      "version": "0.6.1.1"
+      "unitId": "transformers-0.6.1.2-7ba4",
+      "version": "0.6.1.2"
     }
   ],
   "indexState": "2026-02-01T00:00:00Z",
+  "instantiatedUnits": [],
   "packages": [
     {
       "cabalFile": "multi-instance-external.cabal",
       "components": [
         {
-          "defaultExtensions": [],
           "dependencies": [
             "base >=4.20 && <5",
             "hashable ==1.5.0.0"
           ],
           "externalDepends": [
-            "base-4.20.2.0-921d",
+            "base-4.21.1.0-3db1",
             "hashable-1.5.0.0-random-disabled"
           ],
           "externalExeDepends": [],
-          "kind": "executable",
-          "main": "Main.hs",
-          "modules": [
-            "Main.hs"
-          ],
           "name": "exe:consumer-disabled",
-          "needsFullDb": false,
-          "signatures": [],
-          "sourceDirs": [
-            "app-disabled"
-          ],
+          "toolDependencies": [],
           "unitId": "multi-instance-external-0.1.0.0-inplace-consumer-disabled"
         },
         {
-          "defaultExtensions": [],
           "dependencies": [
             "base >=4.20 && <5",
             "hashable ==1.5.0.0"
           ],
           "externalDepends": [
-            "base-4.20.2.0-921d",
+            "base-4.21.1.0-3db1",
             "hashable-1.5.0.0-random-enabled"
           ],
           "externalExeDepends": [],
-          "kind": "executable",
-          "main": "Main.hs",
-          "modules": [
-            "Main.hs"
-          ],
           "name": "exe:consumer-enabled",
-          "needsFullDb": false,
-          "signatures": [],
-          "sourceDirs": [
-            "app-enabled"
-          ],
+          "toolDependencies": [],
           "unitId": "multi-instance-external-0.1.0.0-inplace-consumer-enabled"
         }
       ],
+      "flags": {},
       "name": "multi-instance-external",
       "path": ".",
-      "setupType": "Simple",
       "version": "0.1.0.0"
     }
   ],
+  "platform": {
+    "arch": "x86_64",
+    "os": "linux"
+  },
   "project": {
     "cabalProject": "cabal.project",
     "packages": [
@@ -450,5 +436,5 @@
     "pathBase": "project-root",
     "root": "."
   },
-  "schema": "penance/lock/2"
+  "schema": "penance/lock/3"
 }

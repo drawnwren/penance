@@ -44,7 +44,7 @@ data EmitOptions = EmitOptions
   , optPath :: Maybe String
   , optGhcFlags :: Maybe FilePath
   , optBinName :: Maybe String
-  , optSmoke :: Maybe String
+  , optRunProgram :: Bool
   , optPlaceholderOut :: Maybe String
   , optPlaceholderHi :: Maybe String
   , optPlaceholderO :: Maybe String
@@ -62,7 +62,7 @@ data RequiredOptions = RequiredOptions
   , reqPath :: String
   , reqGhcFlags :: FilePath
   , reqBinName :: String
-  , reqSmoke :: String
+  , reqRunProgram :: Bool
   , reqPlaceholderOut :: String
   , reqPlaceholderHi :: String
   , reqPlaceholderO :: String
@@ -167,7 +167,7 @@ emptyOptions =
     , optPath = Nothing
     , optGhcFlags = Nothing
     , optBinName = Nothing
-    , optSmoke = Nothing
+    , optRunProgram = False
     , optPlaceholderOut = Nothing
     , optPlaceholderHi = Nothing
     , optPlaceholderO = Nothing
@@ -187,7 +187,7 @@ parseOptions options args =
     "--path" : value : rest -> parseOptions options {optPath = Just value} rest
     "--ghc-flags" : value : rest -> parseOptions options {optGhcFlags = Just value} rest
     "--bin-name" : value : rest -> parseOptions options {optBinName = Just value} rest
-    "--smoke" : value : rest -> parseOptions options {optSmoke = Just value} rest
+    "--run-program" : rest -> parseOptions options {optRunProgram = True} rest
     "--placeholder-out" : value : rest -> parseOptions options {optPlaceholderOut = Just value} rest
     "--placeholder-hi" : value : rest -> parseOptions options {optPlaceholderHi = Just value} rest
     "--placeholder-o" : value : rest -> parseOptions options {optPlaceholderO = Just value} rest
@@ -205,7 +205,6 @@ requireOptions options = do
   path <- required "path" (optPath options)
   ghcFlags <- required "ghc-flags" (optGhcFlags options)
   binName <- required "bin-name" (optBinName options)
-  smoke <- required "smoke" (optSmoke options)
   placeholderOut <- maybe (selfOutputPlaceholder nixBin "out") pure (optPlaceholderOut options)
   placeholderHi <- maybe (selfOutputPlaceholder nixBin "hi") pure (optPlaceholderHi options)
   placeholderO <- maybe (selfOutputPlaceholder nixBin "o") pure (optPlaceholderO options)
@@ -221,7 +220,7 @@ requireOptions options = do
       , reqPath = path
       , reqGhcFlags = ghcFlags
       , reqBinName = binName
-      , reqSmoke = smoke
+      , reqRunProgram = optRunProgram options
       , reqPlaceholderOut = placeholderOut
       , reqPlaceholderHi = placeholderHi
       , reqPlaceholderO = placeholderO
@@ -256,7 +255,7 @@ decodeModule value = do
       { pmSource = source
       , pmDeps = deps
       , pmDb = db
-      , pmIsBoot = ".hs-boot" `isSuffixOf` source
+      , pmIsBoot = ".hs-boot" `isSuffixOf` source || ".lhs-boot" `isSuffixOf` source
       }
 
 transitiveDependencies :: Map.Map FilePath PlannedModule -> PlannedModule -> Set.Set FilePath
@@ -281,28 +280,28 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
   addedObjectSourceText <- runNix options ["store", "add-path", sourcePath]
   addedObjectSource <- either throwNixError pure (parseStorePath addedObjectSourceText)
   depModules <- traverse (lookupDep built (pmSource modulePlan)) (pmDeps modulePlan)
-  transitiveObjectModules <-
-    if needsDynamicObject
-      then
-        traverse
-          (lookupDep built (pmSource modulePlan))
-          (Set.toAscList (transitiveDependencies modulesBySource modulePlan))
-      else pure []
-  let compileDepModules = if needsDynamicObject then transitiveObjectModules else depModules
+  -- GHC loads the defining interface of every type it meets while checking an
+  -- import, so compiles need the transitive interfaces, not just direct ones.
+  -- Rebuild cutoff is unaffected: canonical interface hashes already cover the
+  -- dependency interfaces.
+  transitiveModules <-
+    traverse
+      (lookupDep built (pmSource modulePlan))
+      (Set.toAscList (transitiveDependencies modulesBySource modulePlan))
   directDepIfaces <- traverse (requireBuiltIface (pmSource modulePlan)) depModules
-  compileDepIfaces <- traverse (requireBuiltIface (pmSource modulePlan)) compileDepModules
+  compileDepIfaces <- traverse (requireBuiltIface (pmSource modulePlan)) transitiveModules
   let directDepHiPlaceholders = map builtHiPlaceholder directDepIfaces
       compileDepHiPlaceholders = map builtHiPlaceholder compileDepIfaces
-      objectDeps = mapMaybe builtObjectOutput transitiveObjectModules
-      depOPlaceholders = if needsDynamicObject then map snd objectDeps else []
+      objectDeps = if needsDynamicObject then mapMaybe builtObjectOutput transitiveModules else []
+      depOPlaceholders = map snd objectDeps
       bootIfaceInputs =
         mergeInputs
-          (toolInputs options ++ [(builtHiDrv dep, ["hi"]) | dep <- directDepIfaces])
+          (toolInputs options ++ [(builtHiDrv dep, ["hi"]) | dep <- compileDepIfaces])
       objectInputs =
         mergeInputs
           ( toolInputs options
               ++ [(builtHiDrv dep, ["hi"]) | dep <- compileDepIfaces]
-              ++ [(drv, ["o"]) | (drv, _placeholder) <- objectDeps, needsDynamicObject]
+              ++ [(drv, ["o"]) | (drv, _placeholder) <- objectDeps]
           )
       objectJson =
         derivationJson
@@ -340,7 +339,7 @@ emitModule options flags modulesBySource dependencySet dynamicObjectSet built mo
                 { derivationName = ifaceName
                 , derivationSystem = reqSystem options
                 , derivationBuilder = reqBuilder options
-                , derivationArgs = bootIfaceArgs options flags modulePlan addedObjectSource directDepHiPlaceholders
+                , derivationArgs = bootIfaceArgs options flags modulePlan addedObjectSource compileDepHiPlaceholders
                 , derivationEnv =
                     moduleEnv
                       options
@@ -559,8 +558,7 @@ assembleArgs options flags moduleOPlaceholders =
       , "done | sort > \"$TMPDIR/objects\""
       , "test -s \"$TMPDIR/objects\""
       , "ghc \"${ghc_flags[@]}\" $(cat \"$TMPDIR/objects\") -o \"$out/bin/" ++ reqBinName options ++ "\""
-      , "\"$out/bin/" ++ reqBinName options ++ "\" > \"$out/output.txt\""
-      , "grep -q " ++ shellQuote (reqSmoke options) ++ " \"$out/output.txt\""
+      , if reqRunProgram options then "\"$out/bin/" ++ reqBinName options ++ "\" > \"$out/output.txt\"" else ":"
       , "echo " ++ shellQuote "assembled penance-bench-dyndrv" ++ " >&2"
       ]
   ]

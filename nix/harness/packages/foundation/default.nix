@@ -122,9 +122,12 @@ let
           secure: True
         EOF
       '';
-  hpkgs = pkgs.haskell.packages.ghc9102 or pkgs.haskellPackages;
-  benchHpkgs = pkgs.haskell.packages.ghc9103 or hpkgs;
-  benchGhc = pkgs.haskell.compiler.ghc9103 or benchHpkgs.ghc;
+  hpkgs = pkgs.haskell.packages.ghc9123 or pkgs.haskellPackages;
+  # Builds Penance's own tools from the same source as the GHC-Wasm 9.10 planner.
+  # Projects are never compiled with it.
+  toolHpkgs = pkgs.haskell.packages.ghc9102;
+  benchHpkgs = pkgs.haskell.packages.ghc9123 or hpkgs;
+  benchGhc = pkgs.haskell.compiler.ghc9123 or benchHpkgs.ghc;
   stripBin = "${pkgs.stdenv.cc.bintools.bintools}/bin/strip";
   writeMetadataJson = metadata: ''
     cat > "$out/metadata.json" <<'JSON'
@@ -147,59 +150,13 @@ let
   simpleLibSrc = ../../../../tests/fixtures/simple-lib;
   benchSrc = ../../../../tests/bench/vs-haskell-nix/project;
   benchLock = builtins.fromJSON (builtins.readFile (benchSrc + "/penance.lock"));
-  # Arc B seed: the module-granular prototype still invokes raw GHC,
-  # but its external package flags come from the committed lock.
   benchGhcPackageNames = map (unit: unit.name) (
     builtins.filter (unit: unit.source == "ghc-boot" && unit.name != "base") benchLock.externalUnits
   );
   benchGhcPackageFlags = pkgs.lib.concatMapStringsSep " " (
     name: "-package ${name}"
   ) benchGhcPackageNames;
-  benchDyndrvGhcFlags = [
-    "-hide-all-packages"
-    "-no-user-package-db"
-    "-package"
-    "base"
-  ]
-  ++ pkgs.lib.concatMap (name: [
-    "-package"
-    name
-  ]) benchGhcPackageNames
-  ++ [
-    "-O0"
-    "-fomit-interface-pragmas"
-    "-fignore-interface-pragmas"
-    "-fhide-source-paths"
-    "-fdiagnostics-color=never"
-  ];
-  benchDyndrvGhcFlagsText = pkgs.lib.concatStringsSep "\n" benchDyndrvGhcFlags;
-  cutoff30DyndrvGhcFlags = [
-    "-hide-all-packages"
-    "-no-user-package-db"
-    "-package"
-    "base"
-    "-O0"
-    "-fomit-interface-pragmas"
-    "-fignore-interface-pragmas"
-    "-fhide-source-paths"
-    "-fdiagnostics-color=never"
-  ];
-  cutoff30DyndrvGhcFlagsText = pkgs.lib.concatStringsSep "\n" cutoff30DyndrvGhcFlags;
-  hsBootThDyndrvGhcFlags = [
-    "-hide-all-packages"
-    "-no-user-package-db"
-    "-package"
-    "base"
-    "-package"
-    "template-haskell"
-    "-O0"
-    "-fomit-interface-pragmas"
-    "-fignore-interface-pragmas"
-    "-fhide-source-paths"
-    "-fdiagnostics-color=never"
-  ];
-  hsBootThDyndrvGhcFlagsText = pkgs.lib.concatStringsSep "\n" hsBootThDyndrvGhcFlags;
-  crossHaskellCompilerName = "ghc910";
+  crossHaskellCompilerName = "ghc9123";
   crossHaskellCompilerAttr = haskellNixPkgs.haskell-nix.resolve-compiler-name crossHaskellCompilerName;
   crossHaskellTarget = "aarch64-unknown-linux-gnu";
   # The same Rts.hs fix must land in the hadrian input drv and in the
@@ -225,6 +182,12 @@ let
     }).overrideAttrs
       (old: {
         postPatch = (old.postPatch or "") + patchHadrianRtsRules "hadrian/src";
+        # nixpkgs sets a UTF-8 locale only when docs are built, but hadrian needs one
+        # to read non-ASCII file names in the GHC sources.
+        preConfigure = ''
+          export LANG=C.UTF-8
+        ''
+        + (old.preConfigure or "");
         hadrianFlags = (old.hadrianFlags or [ ]) ++ [
           "*.*.ghc.*.opts += -I${haskellNixCrossAarch64.libffi.dev}/include"
         ];
@@ -243,8 +206,8 @@ let
     );
   stackageStateVarSnapshot =
     ../../../../tests/fixtures/stackage + "/${stackageResolver}-StateVar.yaml";
-  stackageStateVarSnapshotUrl = "https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/lts/24/41.yaml";
-  stackageStateVarSnapshotHash = "0309c4253d979705ab59973fd0c67e263e863ed7158bb4507f13165e46f20842";
+  # From https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/3/27.yaml
+  stackageStateVarSnapshotHash = "ba4dd7c5e8f49cdb72350c494be9a4c39b585f731b5e05b1e332c87e95874e02";
   stackageStateVarSnapshotLine =
     pkgs.lib.findFirst (line: pkgs.lib.hasPrefix "- hackage: StateVar-" line)
       (throw "StateVar is missing from ${stackageResolver} snapshot")
@@ -252,12 +215,6 @@ let
   stackageStateVarVersion = builtins.head (
     pkgs.lib.splitString "@" (pkgs.lib.removePrefix "- hackage: StateVar-" stackageStateVarSnapshotLine)
   );
-  penanceStateVarHackageGhc = benchHpkgs.ghcWithPackages (ps: [
-    (ps.callHackage "StateVar" hackageStateVarVersion { })
-  ]);
-  penanceStateVarStackageGhc = benchHpkgs.ghcWithPackages (ps: [
-    (ps.callHackage "StateVar" stackageStateVarVersion { })
-  ]);
 in
 {
   inherit
@@ -273,6 +230,7 @@ in
     repentHackageRepo
     repentCabalDir
     hpkgs
+    toolHpkgs
     benchHpkgs
     benchGhc
     stripBin
@@ -292,12 +250,6 @@ in
     benchLock
     benchGhcPackageNames
     benchGhcPackageFlags
-    benchDyndrvGhcFlags
-    benchDyndrvGhcFlagsText
-    cutoff30DyndrvGhcFlags
-    cutoff30DyndrvGhcFlagsText
-    hsBootThDyndrvGhcFlags
-    hsBootThDyndrvGhcFlagsText
     crossHaskellCompilerName
     crossHaskellCompilerAttr
     crossHaskellTarget
@@ -306,11 +258,8 @@ in
     crossHaskellGhcFor
     haskellNixCompilerShapeFor
     stackageStateVarSnapshot
-    stackageStateVarSnapshotUrl
     stackageStateVarSnapshotHash
     stackageStateVarSnapshotLine
     stackageStateVarVersion
-    penanceStateVarHackageGhc
-    penanceStateVarStackageGhc
     ;
 }

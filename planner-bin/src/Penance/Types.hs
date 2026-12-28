@@ -1,26 +1,13 @@
 module Penance.Types
   ( CompilerId (..)
   , IndexState (..)
-  , Granularity (..)
-  , parseGranularity
-  , renderGranularity
-  , MaterializationMode (..)
-  , parseMaterializationMode
-  , renderMaterializationMode
   , ComponentKind (..)
   , parseComponentKind
   , renderComponentKind
-  , SourceKind (..)
-  , parseSourceKind
-  , renderSourceKind
   , PenanceSchema (..)
   , renderPenanceSchema
   , ProjectPathBase (..)
   , renderProjectPathBase
-  , PlanStatus (..)
-  , renderPlanStatus
-  , PlanArtifactKind (..)
-  , renderPlanArtifactKind
   , PackageDbKind (..)
   , parsePackageDbKind
   , renderPackageDbKind
@@ -42,36 +29,6 @@ newtype CompilerId = CompilerId {renderCompilerId :: String}
 
 newtype IndexState = IndexState {renderIndexState :: String}
   deriving (Eq, Ord, Show)
-
-data Granularity
-  = ComponentGranularity
-  | ModuleGranularity
-  deriving (Eq, Ord, Show)
-
-parseGranularity :: String -> Either String Granularity
-parseGranularity value =
-  case value of
-    "component" -> Right ComponentGranularity
-    "module" -> Right ModuleGranularity
-    _ -> Left ("unsupported granularity `" ++ value ++ "`; expected `component` or `module`")
-
-renderGranularity :: Granularity -> String
-renderGranularity granularity =
-  case granularity of
-    ComponentGranularity -> "component"
-    ModuleGranularity -> "module"
-
-data MaterializationMode = DynamicMaterialization
-  deriving (Eq, Ord, Show)
-
-parseMaterializationMode :: String -> Either String MaterializationMode
-parseMaterializationMode value =
-  case value of
-    "dynamic" -> Right DynamicMaterialization
-    _ -> Left ("unsupported materializationMode `" ++ value ++ "`; expected `dynamic`")
-
-renderMaterializationMode :: MaterializationMode -> String
-renderMaterializationMode DynamicMaterialization = "dynamic"
 
 data ComponentKind
   = LibraryKind
@@ -97,20 +54,8 @@ renderComponentKind kind =
     TestSuiteKind -> "test-suite"
     BenchmarkKind -> "benchmark"
 
-data SourceKind = RegularSource
-  deriving (Eq, Ord, Show)
-
-parseSourceKind :: String -> Either String SourceKind
-parseSourceKind value =
-  case value of
-    "regular" -> Right RegularSource
-    _ -> Left ("unsupported source kind `" ++ value ++ "`; expected `regular`")
-
-renderSourceKind :: SourceKind -> String
-renderSourceKind RegularSource = "regular"
-
 data PenanceSchema
-  = LockSchemaV2
+  = LockSchemaV3
   | ModulePlanSchemaV1
   | ArchitecturePhaseMatrixSchemaV1
   | ArchitecturePhaseBenchSchemaV1
@@ -121,7 +66,7 @@ data PenanceSchema
 renderPenanceSchema :: PenanceSchema -> String
 renderPenanceSchema schema =
   case schema of
-    LockSchemaV2 -> "penance/lock/2"
+    LockSchemaV3 -> "penance/lock/3"
     ModulePlanSchemaV1 -> "penance/module-plan/1"
     ArchitecturePhaseMatrixSchemaV1 -> "penance/architecture-phase-matrix/1"
     ArchitecturePhaseBenchSchemaV1 -> "penance/architecture-phase-bench/1"
@@ -133,43 +78,6 @@ data ProjectPathBase = ProjectRootPathBase
 
 renderProjectPathBase :: ProjectPathBase -> String
 renderProjectPathBase ProjectRootPathBase = "project-root"
-
-data PlanStatus = Planned
-  deriving (Eq, Ord, Show)
-
-renderPlanStatus :: PlanStatus -> String
-renderPlanStatus Planned = "planned"
-
-data PlanArtifactKind
-  = DrvIndexArtifact
-  | GraphPlanArtifact
-  | PackageGraphArtifact
-  | PackagePlanArtifact
-  | ModuleGraphArtifact
-  | ModuleDrvArtifact
-  | ComponentGraphArtifact
-  | ComponentDrvArtifact
-  | BackpackGraphArtifact
-  | SignatureTypecheckDrvArtifact
-  | SignatureDrvArtifact
-  | InstantiationDrvArtifact
-  deriving (Eq, Ord, Show)
-
-renderPlanArtifactKind :: PlanArtifactKind -> String
-renderPlanArtifactKind kind =
-  case kind of
-    DrvIndexArtifact -> "drvIndex"
-    GraphPlanArtifact -> "graphPlan"
-    PackageGraphArtifact -> "packageGraph"
-    PackagePlanArtifact -> "packagePlan"
-    ModuleGraphArtifact -> "moduleGraph"
-    ModuleDrvArtifact -> "moduleDrv"
-    ComponentGraphArtifact -> "componentGraph"
-    ComponentDrvArtifact -> "componentDrv"
-    BackpackGraphArtifact -> "backpackGraph"
-    SignatureTypecheckDrvArtifact -> "signatureTypecheckDrv"
-    SignatureDrvArtifact -> "signatureDrv"
-    InstantiationDrvArtifact -> "instantiationDrv"
 
 data PackageDbKind
   = InterfacePackageDb

@@ -14,20 +14,23 @@ module Penance.CabalPlan
   , renderFlagAssignment
   , decodeResolvedPlan
   , resolvePlan
+  , withTemporaryDirectory
   ) where
 
 import Control.Exception (bracket)
 import Control.Monad (unless)
 import Data.Bits ((.&.), (.|.), shiftL, shiftR)
 import Data.Char (digitToInt, isHexDigit)
-import Data.List (isInfixOf, sortOn)
+import Data.List (isInfixOf, isPrefixOf, partition, sortOn)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Distribution.Parsec (Parsec, simpleParsec)
 import Distribution.Pretty (prettyShow)
+import Distribution.System (ClassificationStrictness (Compat), Platform (..), classifyArch, classifyOS)
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Version (Version)
 import Penance.Json (Json (..), parseJson)
+import Penance.ResolvedPlan
 import Penance.Json.Decode (asObject, asString)
 import Penance.Types (CompilerId, IndexState, renderCompilerId, renderIndexState)
 import Penance.Utf8.IO (readUtf8File)
@@ -54,74 +57,6 @@ data CabalPlanRequest = CabalPlanRequest
   }
   deriving (Eq, Show)
 
-data ExternalUnit = ExternalUnit
-  { externalUnitId :: UnitId
-  , externalUnitName :: PackageName
-  , externalUnitVersion :: Version
-  , externalUnitFlags :: FlagAssignment
-  , externalUnitComponent :: Maybe String
-  , externalUnitStyle :: String
-  , externalUnitSource :: ExternalSource
-  , externalUnitDepends :: [UnitId]
-  , externalUnitExeDepends :: [UnitId]
-  , externalUnitInstantiatedWith :: [(String, UnitId)]
-  }
-  deriving (Eq, Show)
-
-data LocalComponentUnit = LocalComponentUnit
-  { localUnitId :: UnitId
-  , localUnitPackageName :: PackageName
-  , localUnitComponent :: String
-  , localUnitExternalDepends :: [UnitId]
-  , localUnitExternalExeDepends :: [UnitId]
-  }
-  deriving (Eq, Show)
-
-data ResolvedPlan = ResolvedPlan
-  { resolvedExternalUnits :: [ExternalUnit]
-  , resolvedLocalComponents :: [LocalComponentUnit]
-  }
-  deriving (Eq, Show)
-
-data ExternalSource
-  = GhcBoot
-  | HackageSdist
-      { hackageSdistUrl :: HackageUrl
-      , hackageSdistSha256 :: SdistHash
-      }
-  deriving (Eq, Show)
-
-newtype HackageUrl = HackageUrl {renderHackageUrl :: String}
-  deriving (Eq, Ord, Show)
-
-newtype SdistHash = SdistHash {renderSdistHash :: String}
-  deriving (Eq, Ord, Show)
-
-newtype UnitId = UnitId String
-  deriving (Eq, Ord, Show)
-
-mkUnitId :: String -> Either String UnitId
-mkUnitId value
-  | null value = Left "plan.json unit id must not be empty"
-  | otherwise = Right (UnitId value)
-
-renderUnitId :: UnitId -> String
-renderUnitId (UnitId value) = value
-
-newtype FlagAssignment = FlagAssignment [(String, Bool)]
-  deriving (Eq, Ord, Show)
-
-flagAssignment :: [(String, Bool)] -> Either String FlagAssignment
-flagAssignment entries = do
-  let ordered = sortOn fst entries
-      names = map fst ordered
-  unlessEither (all (not . null) names) "plan.json flag names must not be empty"
-  unlessEither (length names == Set.size (Set.fromList names)) "plan.json flag assignment contains duplicate names"
-  pure (FlagAssignment ordered)
-
-renderFlagAssignment :: FlagAssignment -> [(String, Bool)]
-renderFlagAssignment (FlagAssignment entries) = entries
-
 newtype RepositoryUri = RepositoryUri {renderRepositoryUri :: String}
   deriving (Eq, Ord, Show)
 
@@ -130,7 +65,7 @@ newtype HexSha256 = HexSha256 {renderHexSha256 :: String}
 
 data PlanUnitOrigin
   = LocalPlanUnit
-  | HackagePlanUnit String RepositoryUri HexSha256
+  | HackagePlanUnit String RepositoryUri HexSha256 (Maybe String)
   | PreExistingPlanUnit
   deriving (Eq, Show)
 
@@ -165,8 +100,8 @@ resolvePlan request = do
 
 decodeResolvedPlan :: CompilerId -> String -> Either String ResolvedPlan
 decodeResolvedPlan compiler contents = do
-  units <- decodePlan compiler contents
-  externalPlanClosure units
+  (platform, units) <- decodePlan compiler contents
+  externalPlanClosure platform units
 
 generatePlanJson :: CabalPlanRequest -> IO String
 generatePlanJson request =
@@ -201,7 +136,7 @@ generatePlanJson request =
             , stdout
             ]
 
-decodePlan :: CompilerId -> String -> Either String [PlanUnit]
+decodePlan :: CompilerId -> String -> Either String (Platform, [PlanUnit])
 decodePlan expectedCompiler contents = do
   root <- parseJson contents >>= asObject "plan.json"
   _cabalVersion <- stringField "cabal-version" root
@@ -214,8 +149,13 @@ decodePlan expectedCompiler contents = do
         ++ compiler
         ++ "`"
     )
+  platform <-
+    Platform
+      <$> (classifyArch Compat <$> stringField "arch" root)
+      <*> (classifyOS Compat <$> stringField "os" root)
   unitValues <- arrayField "install-plan" root
-  traverse decodePlanUnit unitValues
+  units <- traverse decodePlanUnit unitValues
+  pure (platform, units)
 
 decodePlanUnit :: Json -> Either String PlanUnit
 decodePlanUnit value = do
@@ -289,10 +229,11 @@ decodeRepositorySource style fields = do
   repository <- objectField "repo" source
   uri <- RepositoryUri <$> stringField "uri" repository
   sha256 <- HexSha256 <$> stringField "pkg-src-sha256" fields
-  pure (HackagePlanUnit style uri sha256)
+  cabalSha256 <- optionalStringField "pkg-cabal-sha256" fields
+  pure (HackagePlanUnit style uri sha256 cabalSha256)
 
-externalPlanClosure :: [PlanUnit] -> Either String ResolvedPlan
-externalPlanClosure units =
+externalPlanClosure :: Platform -> [PlanUnit] -> Either String ResolvedPlan
+externalPlanClosure platform units =
   finish =<< walk Set.empty [] roots
   where
     unitsById = Map.fromList [(unitId unit, unit) | unit <- units]
@@ -319,7 +260,7 @@ externalPlanClosure units =
                     (Set.insert identifier visited)
                     (unit : selected)
                     (allDependencies unit ++ remaining)
-                HackagePlanUnit _ _ _ ->
+                HackagePlanUnit _ _ _ _ ->
                   walk
                     (Set.insert identifier visited)
                     (unit : selected)
@@ -335,11 +276,31 @@ externalPlanClosure units =
           <$> traverse
             (localComponentsFromPlan externalIds)
             (filter ((== LocalPlanUnit) . unitOrigin) units)
+      let (instantiated, components) = partition (isInstantiationIn locals) locals
       pure
         ResolvedPlan
           { resolvedExternalUnits = externalUnits
-          , resolvedLocalComponents = sortOn (\unit -> (localUnitPackageName unit, localUnitComponent unit)) locals
+          , resolvedLocalComponents = sortOn (\unit -> (localUnitPackageName unit, localUnitComponent unit)) components
+          , resolvedInstantiations = canonicalUnitIds (map localUnitId instantiated)
+          , resolvedPlatform = platform
+          , resolvedLocalFlags =
+              Map.fromList
+                [ (unitPackageName unit, unitFlags unit)
+                | unit <- units
+                , unitOrigin unit == LocalPlanUnit
+                ]
           }
+
+-- | GHC names an instantiated unit after its indefinite unit plus a hash.
+isInstantiationIn :: [LocalComponentUnit] -> LocalComponentUnit -> Bool
+isInstantiationIn locals unit =
+  any
+    ( \other ->
+        localUnitPackageName other == localUnitPackageName unit
+          && localUnitComponent other == localUnitComponent unit
+          && (renderUnitId (localUnitId other) ++ "+") `isPrefixOf` renderUnitId (localUnitId unit)
+    )
+    locals
 
 localComponentsFromPlan :: Set.Set UnitId -> PlanUnit -> Either String [LocalComponentUnit]
 localComponentsFromPlan externalIds unit =
@@ -377,7 +338,7 @@ externalUnitFromPlan unit = do
   source <-
     case unitOrigin unit of
       PreExistingPlanUnit -> Right GhcBoot
-      HackagePlanUnit _ repository sha256 ->
+      HackagePlanUnit _ repository sha256 _ ->
         HackageSdist
           <$> hackageTarballUrl repository (unitPackageName unit) (unitPackageVersion unit)
           <*> (SdistHash <$> sha256Sri sha256)
@@ -391,13 +352,18 @@ externalUnitFromPlan unit = do
       , externalUnitComponent = unitComponent unit
       , externalUnitStyle =
           case unitOrigin unit of
-            HackagePlanUnit style _ _ -> style
+            HackagePlanUnit style _ _ _ -> style
             PreExistingPlanUnit -> "global"
             LocalPlanUnit -> "local"
       , externalUnitSource = source
       , externalUnitDepends = unitDependencies unit
       , externalUnitExeDepends = unitExecutableDependencies unit
       , externalUnitInstantiatedWith = unitInstantiatedWith unit
+      , externalUnitCabalSha256 =
+          case unitOrigin unit of
+            HackagePlanUnit _ _ _ cabalSha256 -> cabalSha256
+            _ -> Nothing
+      , externalUnitRelaxedBounds = []
       }
 
 hackageTarballUrl :: RepositoryUri -> PackageName -> Version -> Either String HackageUrl
@@ -405,7 +371,7 @@ hackageTarballUrl repository name version = do
   let uri = renderRepositoryUri repository
   unlessEither
     ("hackage.haskell.org" `isInfixOf` uri)
-    ("penance/lock/2 cannot represent non-Hackage repository `" ++ uri ++ "`")
+    ("penance.lock cannot represent non-Hackage repository `" ++ uri ++ "`")
   let packageId = prettyShow name ++ "-" ++ prettyShow version
   pure . HackageUrl $
     "https://hackage.haskell.org/package/"

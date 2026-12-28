@@ -1,25 +1,11 @@
 {
-  "compiler": "ghc-9.10.2",
+  "compiler": "ghc-9.12.3",
   "externalUnits": [
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1"
-      ],
-      "exeDepends": [],
-      "flags": {},
-      "instantiatedWith": {},
-      "name": "array",
-      "source": "ghc-boot",
-      "style": "global",
-      "unitId": "array-0.5.8.0-72bb",
-      "version": "0.5.8.0"
-    },
-    {
-      "component": null,
-      "depends": [
-        "ghc-internal-9.1002.0-d099",
-        "ghc-prim-0.12.0-71e8"
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -27,15 +13,14 @@
       "name": "base",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "base-4.20.1.0-79d1",
-      "version": "4.20.1.0"
+      "unitId": "base-4.21.1.0-3db1",
+      "version": "4.21.1.0"
     },
     {
       "component": null,
       "depends": [
-        "array-0.5.8.0-72bb",
-        "base-4.20.1.0-79d1",
-        "ghc-prim-0.12.0-71e8"
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -43,13 +28,13 @@
       "name": "deepseq",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "deepseq-1.5.0.0-a47e",
-      "version": "1.5.0.0"
+      "unitId": "deepseq-1.5.1.0-1779",
+      "version": "1.5.1.0"
     },
     {
       "component": null,
       "depends": [
-        "ghc-prim-0.12.0-71e8"
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -57,13 +42,16 @@
       "name": "ghc-bignum",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-bignum-1.3-a616",
+      "unitId": "ghc-bignum-1.3-f0ca",
       "version": "1.3"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1"
+        "base-4.21.1.0-3db1",
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27",
+        "pretty-1.1.3.6-8ecb"
       ],
       "exeDepends": [],
       "flags": {},
@@ -71,14 +59,14 @@
       "name": "ghc-boot-th",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-boot-th-9.10.2-3c5c",
-      "version": "9.10.2"
+      "unitId": "ghc-boot-th-9.12.3-430d",
+      "version": "9.12.3"
     },
     {
       "component": null,
       "depends": [
-        "ghc-bignum-1.3-a616",
-        "ghc-prim-0.12.0-71e8",
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
         "rts-1.0.2"
       ],
       "exeDepends": [],
@@ -87,8 +75,8 @@
       "name": "ghc-internal",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-internal-9.1002.0-d099",
-      "version": "9.1002.0"
+      "unitId": "ghc-internal-9.1203.0-81dd",
+      "version": "9.1203.0"
     },
     {
       "component": null,
@@ -101,15 +89,15 @@
       "name": "ghc-prim",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "ghc-prim-0.12.0-71e8",
-      "version": "0.12.0"
+      "unitId": "ghc-prim-0.13.0-8d27",
+      "version": "0.13.0"
     },
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1",
-        "deepseq-1.5.0.0-a47e",
-        "ghc-prim-0.12.0-71e8"
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27"
       ],
       "exeDepends": [],
       "flags": {},
@@ -117,7 +105,7 @@
       "name": "pretty",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "pretty-1.1.3.6-850b",
+      "unitId": "pretty-1.1.3.6-8ecb",
       "version": "1.1.3.6"
     },
     {
@@ -135,10 +123,9 @@
     {
       "component": null,
       "depends": [
-        "base-4.20.1.0-79d1",
-        "ghc-boot-th-9.10.2-3c5c",
-        "ghc-prim-0.12.0-71e8",
-        "pretty-1.1.3.6-850b"
+        "base-4.21.1.0-3db1",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-internal-9.1203.0-81dd"
       ],
       "exeDepends": [],
       "flags": {},
@@ -146,74 +133,54 @@
       "name": "template-haskell",
       "source": "ghc-boot",
       "style": "global",
-      "unitId": "template-haskell-2.22.0.0-67ea",
-      "version": "2.22.0.0"
+      "unitId": "template-haskell-2.23.0.0-69f2",
+      "version": "2.23.0.0"
     }
   ],
   "indexState": "2026-02-01T00:00:00Z",
+  "instantiatedUnits": [],
   "packages": [
     {
       "cabalFile": "hs-boot-th.cabal",
       "components": [
         {
-          "defaultExtensions": [],
           "dependencies": [
             "base >=4.20 && <5",
             "hs-boot-th"
           ],
           "externalDepends": [
-            "base-4.20.1.0-79d1"
+            "base-4.21.1.0-3db1"
           ],
           "externalExeDepends": [],
-          "kind": "executable",
-          "main": "Main.hs",
-          "modules": [
-            "Main.hs"
-          ],
           "name": "exe:hs-boot-th",
-          "needsFullDb": false,
-          "signatures": [],
-          "sourceDirs": [
-            "app"
-          ],
+          "toolDependencies": [],
           "unitId": "hs-boot-th-0.1.0.0-inplace-hs-boot-th"
         },
         {
-          "defaultExtensions": [],
           "dependencies": [
             "base >=4.20 && <5",
             "template-haskell"
           ],
           "externalDepends": [
-            "base-4.20.1.0-79d1",
-            "template-haskell-2.22.0.0-67ea"
+            "base-4.21.1.0-3db1",
+            "template-haskell-2.23.0.0-69f2"
           ],
           "externalExeDepends": [],
-          "kind": "library",
-          "main": null,
-          "modules": [
-            "Cycle.A",
-            "Cycle.B",
-            "TH.Base",
-            "TH.Dep",
-            "TH.Sibling",
-            "TH.Splice"
-          ],
           "name": "lib",
-          "needsFullDb": true,
-          "signatures": [],
-          "sourceDirs": [
-            "src"
-          ],
+          "toolDependencies": [],
           "unitId": "hs-boot-th-0.1.0.0-inplace"
         }
       ],
+      "flags": {},
       "name": "hs-boot-th",
       "path": ".",
-      "setupType": "Simple",
       "version": "0.1.0.0"
     }
   ],
+  "platform": {
+    "arch": "x86_64",
+    "os": "linux"
+  },
   "project": {
     "cabalProject": "cabal.project",
     "packages": [
@@ -222,5 +189,5 @@
     "pathBase": "project-root",
     "root": "."
   },
-  "schema": "penance/lock/2"
+  "schema": "penance/lock/3"
 }

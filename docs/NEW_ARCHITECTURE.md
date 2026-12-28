@@ -16,7 +16,7 @@ This revision extends the v1 architecture with four new requirements:
 penance is three layers plus a fleet layer:
 
 - **Lock layer** (`repent`, a Haskell CLI linking `cabal-install` as a library): runs the cabal solver at *commit time*, elaborates the install plan down to **units** (components + Backpack instantiations), and writes a deterministic `penance.lock`. No IFD, ever.
-- **Eval layer** (`penance-nix` + `penance-lower.wasm`): Nix consumes the lock via `builtins.wasm` (pure-Nix `fromJSON` fallback behind a flag) and lowers it to derivations in milliseconds-to-seconds instead of haskell.nix's minutes. Determinate Nix `parallel-eval` and lazy trees are enabled.
+- **Eval layer** (`penance-nix` + `penance-lower.wasm`): Nix consumes the lock via `builtins.wasm` and lowers it to derivations in milliseconds-to-seconds instead of haskell.nix's minutes. Determinate Nix `parallel-eval` and lazy trees are enabled.
 - **Build layer**: every Haskell unit is a **content-addressed** derivation with split `iface`/`out` outputs for ABI-level early cutoff. **Local, non-Backpack units are built at module granularity via dynamic derivations**: a per-unit planner derivation runs `ghc -M`, emits one CA derivation per module with `nix derivation add`, and returns the root `.drv` as its text-hashed output, consumed by `builtins.outputOf`. External (Hackage) units and Backpack units stay unit-level CA derivations.
 - **Fleet layer** (`msc` + `warp`): `msc` builds each host's `config.system.build.toplevel` and packs all hosts into one **binary-cache-layout bundle** (natural cross-host dedup, incremental regeneration, signed narinfos). `warp` is the dev loop: Tier 0 pushes a closure *delta* to one device over `ssh-ng` and runs `switch-to-configuration test`; Tier 1 hot-swaps a single service binary via a `/run` overlay in under ~10 s.
 
@@ -49,7 +49,7 @@ Non-goals: materialization compatibility; Stack support (Stack has no Backpack s
 These are the rules every component must preserve. Violating one is a design bug, not a style issue.
 
 1. **No IFD anywhere.** `nix flake check` must pass with `allow-import-from-derivation = false`.
-2. **The lock is the single source of truth.** Eval never solves, parses `.cabal` files, or globs the repo for dependencies. If it's not in `penance.lock`, it doesn't exist.
+2. **The lock is the single source of truth for dependencies.** Every solver decision comes from `penance.lock`; eval never solves or globs the repo for dependencies. Modules, options, and conditionals come from `.cabal` files, read by the Cabal library inside `builtins.wasm`.
 3. **Graph nodes are units, not packages.** A unit is: an ordinary component (lib/sublib/exe/test/bench/flib), an *indefinite* Backpack library (typecheck-only), or a *fully-instantiated* Backpack library (cid + module substitution). Unit IDs are computed by `repent` and are stable across machines.
 4. **Every Haskell derivation is content-addressed** (`__contentAddressed = true`) with split outputs: `iface` (GHC-Wasm-canonicalized `.hi`, optional `.hie`, and compile-time pkg conf) and `out` (objects/libs + full conf). Compile steps of non-TH modules depend only on `iface` of deps. This is the early-cutoff mechanism.
 5. **Dynamic derivations are used exactly where the graph is unknown at lock time**: the module DAG inside a local unit. Unit-to-unit edges are known at lock time and are lowered statically at eval. (Dyndrv-ifying 400 Hackage packages multiplies drv count ~50× for zero dev-loop benefit and stresses an experimental scheduler; don't.)
@@ -149,7 +149,7 @@ repent --explain UID   # print why-depends within the lock
 
 **Purpose.** Turn `penance.lock` into derivations in O(lock size) with near-zero interpreter overhead, and present a haskell.nix-compatible flake surface.
 
-**Lowering.** `lower.wasm` is a Haskell normalizer compiled with GHC's `wasm32-wasi` backend. It uses Determinate Nix's WASI calling convention (`argv[1]` for the input value ID and `env.return_to_nix` for the result), and the `.wasm` is committed so evaluation never builds it. It is invoked as:
+**Lowering.** `lower.wasm` is the Cabal library plus a lowerer, compiled with GHC's `wasm32-wasi` backend. It uses Determinate Nix's WASI calling convention (`argv[1]` for the input value ID and `env.return_to_nix` for the result), and the `.wasm` is committed so evaluation never builds it. It is invoked as:
 
 ```nix
 lowered = builtins.wasm {
@@ -157,14 +157,7 @@ lowered = builtins.wasm {
 } { lock = builtins.readFile ../penance.lock; target = system; };
 ```
 
-It parses, validates `lockHash`, filters to the target, topologically sorts, resolves flag-conditional fields, and returns a flat attrset `{ units = { <uid> = {...}; }; roots = {...}; toolchain = {...}; }`. `builtins.wasm` is an experimental Determinate Nix feature (`wasm-builtin`); therefore:
-
-```nix
-lowered = if (builtins ? wasm) && cfg.lowering == "wasm"
-          then wasmLower else nixLower;   # nixLower: fromJSON + lib-based port, same output shape
-```
-
-Both lowerers are golden-tested against each other (T-C2-1). Enable `parallel-eval` and lazy trees in Determinate Nix (Appendix A) — with no IFD and no giant `callPackage` forests, eval cost is parsing + N× `mkUnit` calls.
+It parses, validates `lockHash`, filters to the target, topologically sorts, resolves flag-conditional fields, and returns a flat attrset `{ units = { <uid> = {...}; }; roots = {...}; toolchain = {...}; }`. `builtins.wasm` is an experimental Determinate Nix feature (`wasm-builtin`) and a hard requirement: there is no Nix fallback. Its output is golden-tested (T-C2-1). Enable `parallel-eval` and lazy trees in Determinate Nix (Appendix A) — with no IFD and no giant `callPackage` forests, eval cost is parsing + N× `mkUnit` calls.
 
 **Flake surface (drop-in contract).**
 ```nix
@@ -354,7 +347,9 @@ Tier choice heuristic in `warp`: if the toplevel diff touches only managed servi
 
 ## 5. Data schemas
 
-### 5.1 `penance.lock` (v2, canonical JSON, committed)
+### 5.1 `penance.lock` (target shape, canonical JSON, committed)
+
+This is the multi-target shape this spec aims for. The implemented schema is `penance/lock/3`, which leaves out everything a `.cabal` file already says.
 
 ```jsonc
 {
@@ -525,7 +520,7 @@ Pin Determinate Nix (Appendix A) on your box, one Linux runner, one Studio VM. I
 Haskell project vendoring cabal-install; implement solve→elaborate→emit for `ordinary` units; `--check`; golden + determinism tests (T-C1-*). Fixture workspace: 3 local packages + 15 Hackage deps. Skip: instantiations, custom Setup (demote + TODO).
 
 **M2 — static eval + unit builder + shell (wk 3–5). Kill-switch baseline.**
-`nixLower` (pure Nix) first; `mkPkgDb` (dbIface/dbFull); `mkUnit` Setup-driven for ordinary units; flake surface; dev shell incl. the `package-dbs:` verification ADR; benchmark harness + haskell.nix baseline capture. Everything input-addressed at first, then flip `addressing=ca` and make T-C3-4 row 1 pass (this forces the iface/out split to be real). **Gate: fixture repo fully builds; cutoff matrix green; eval budget green.** *This milestone alone already fixes R1 and most of R2 — it is the fallback product if later milestones slip.*
+Wasm lowering; `mkPkgDb` (dbIface/dbFull); `mkUnit` Setup-driven for ordinary units; flake surface; dev shell incl. the `package-dbs:` verification ADR; benchmark harness + haskell.nix baseline capture. Everything input-addressed at first, then flip `addressing=ca` and make T-C3-4 row 1 pass (this forces the iface/out split to be real). **Gate: fixture repo fully builds; cutoff matrix green; eval budget green.** *This milestone alone already fixes R1 and most of R2 — it is the fallback product if later milestones slip.*
 
 **M3 — CA hardening + cache ops (wk 5–6).**
 `.hi` determinism soak; remote-builder CA trust config; Cachix realisation verification task → either "supported, tested" or anchor-fallback implemented (C9). Weekly kill-switch matrix job.

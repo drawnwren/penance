@@ -1,0 +1,11 @@
+cabal-version: 3.0
+name: other
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+library
+  hs-source-dirs: src
+  default-language: Haskell2010
+  exposed-modules: Other
+  build-depends: base

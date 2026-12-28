@@ -1,56 +1,35 @@
+# Lower a project by running the committed planner inside the evaluator. The
+# planner asks for `.cabal` and Haskell files as it needs them.
 {
   lib,
   plannerWasm ? ./planner.wasm,
 }:
 
 {
+  # Project root, and the text of its penance.lock.
   src,
-  sourceManifest ? [ ],
-  compiler,
-  index-state,
-  cabalProjectText,
-  localPackageManifests,
-  flags,
-  mode,
+  lockText,
 }:
 
+assert lib.assertMsg (builtins ? wasm) ''
+  penanceProject needs Determinate Nix with the `wasm-builtin` experimental feature:
+    extra-experimental-features = wasm-builtin
+'';
 let
-  input = {
-    inherit
-      compiler
-      flags
-      localPackageManifests
-      sourceManifest
-      ;
-    indexState = index-state;
-    inherit cabalProjectText;
-    materializationMode = "dynamic";
-    granularity = mode;
-  };
-
-  inputJson = builtins.toJSON input;
+  readSource =
+    path:
+    let
+      file = src + "/${path}";
+    in
+    if builtins.pathExists file then
+      "+" + builtins.unsafeDiscardStringContext (builtins.readFile file)
+    else
+      "";
+  result = builtins.fromJSON (
+    builtins.wasm { path = plannerWasm; } {
+      lock = lockText;
+      inherit readSource;
+    }
+  );
 in
-if
-  !(builtins.elem mode [
-    "component"
-    "module"
-  ])
-then
-  throw "penanceProject: mode must be `component` or `module`, got `${mode}`"
-else if !(builtins ? wasm) then
-  throw ''
-    penanceProject requires Determinate Nix with the `wasm-builtin` experimental feature.
-    This checkout has the Haskell planner source, but evaluation cannot call builtins.wasm.
-  ''
-else if !(builtins.pathExists plannerWasm) then
-  throw ''
-    penanceProject expected a committed planner Wasm blob at ${toString plannerWasm}.
-    Build .#ghcWasmPlanner with GHC's wasm32-wasi backend and commit/copy
-    the result to nix/planner.wasm.
-  ''
-else
-  builtins.fromJSON (
-    builtins.wasm {
-      path = plannerWasm;
-    } inputJson
-  )
+result.project or (throw "penanceProject: ${result.error}")

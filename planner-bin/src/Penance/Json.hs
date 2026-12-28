@@ -96,9 +96,13 @@ parseValue input =
       (value, remaining) <- parseStringChars rest
       Right (JsonString value, remaining)
     '{' : rest ->
-      parseObject [] (dropWhile isSpace rest)
+      case dropWhile isSpace rest of
+        '}' : remaining -> Right (JsonObject [], remaining)
+        fields -> parseObject [] fields
     '[' : rest ->
-      parseArray [] (dropWhile isSpace rest)
+      case dropWhile isSpace rest of
+        ']' : remaining -> Right (JsonArray [], remaining)
+        values -> parseArray [] values
     other@('t' : _) -> parseKeyword "true" (JsonBool True) other
     other@('f' : _) -> parseKeyword "false" (JsonBool False) other
     other@('n' : _) -> parseKeyword "null" JsonNull other
@@ -113,8 +117,6 @@ parseValue input =
 parseObject :: [(String, Json)] -> String -> Either String (Json, String)
 parseObject fields input =
   case dropWhile isSpace input of
-    '}' : rest ->
-      Right (JsonObject (reverse fields), rest)
     '"' : rest -> do
       (name, afterName) <- parseStringChars rest
       afterColon <- requireChar ':' afterName
@@ -127,16 +129,12 @@ parseObject fields input =
       Left ("expected object field, got: " ++ take 32 other)
 
 parseArray :: [Json] -> String -> Either String (Json, String)
-parseArray values input =
-  case dropWhile isSpace input of
-    ']' : rest ->
-      Right (JsonArray (reverse values), rest)
-    other -> do
-      (value, afterValue) <- parseValue other
-      case dropWhile isSpace afterValue of
-        ',' : afterComma -> parseArray (value : values) afterComma
-        ']' : afterClose -> Right (JsonArray (reverse (value : values)), afterClose)
-        unexpected -> Left ("expected ',' or ']' in array, got: " ++ take 32 unexpected)
+parseArray values input = do
+  (value, afterValue) <- parseValue input
+  case dropWhile isSpace afterValue of
+    ',' : afterComma -> parseArray (value : values) afterComma
+    ']' : afterClose -> Right (JsonArray (reverse (value : values)), afterClose)
+    unexpected -> Left ("expected ',' or ']' in array, got: " ++ take 32 unexpected)
 
 parseStringChars :: String -> Either String (String, String)
 parseStringChars = go []
