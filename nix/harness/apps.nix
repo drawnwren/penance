@@ -9,13 +9,14 @@ forAllSystems (
   system:
   let
     pkgs = pkgsFor.${system};
-    benchmarkNixConfig = pkgs.writeTextDir "nix.conf" ''
-      experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin
-    '';
+    # Evaluating Penance needs `builtins.wasm`, which nixpkgs' Nix does not have, so
+    # the suites run the caller's Nix.
     useBenchmarkNix = ''
       if [ -z "''${PENANCE_NIX_BIN:-}" ]; then
-        export PENANCE_NIX_BIN=${pkgs.nix}/bin/nix
-        export NIX_CONF_DIR=${benchmarkNixConfig}
+        PENANCE_NIX_BIN="$(command -v nix)"
+        export PENANCE_NIX_BIN
+        export NIX_CONFIG="extra-experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix wasm-builtin
+      ''${NIX_CONFIG:-}"
       fi
     '';
     benchmarkSource = builtins.path {
@@ -533,7 +534,7 @@ forAllSystems (
         ${useBenchmarkNix}
 
         live_root_dir="$(mktemp -d "''${TMPDIR:-/tmp}/penance-bench-live.XXXXXX")"
-        NIX_CONF_DIR=${benchmarkNixConfig} ${pkgs.nix}/bin/nix-store \
+        nix-store \
           --add-root "$live_root_dir/root" \
           --realise "$(dirname "$(dirname "$0")")" \
           >/dev/null
