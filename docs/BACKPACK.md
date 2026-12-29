@@ -1,16 +1,12 @@
-# Backpack Model
+# Backpack
 
-`penance` follows GHC and Cabal's Backpack model directly.
+Penance follows Cabal's model and uses its unit IDs. An *indefinite* library has
+signatures, each a hole for a module that a user supplies. An *instantiation* is that
+library with every hole filled, and is a unit of its own.
 
-- An indefinite unit is a component with required signatures.
-- A hole is a signature module name that must be supplied by an instantiation.
-- An instantiation maps each hole to a concrete `(UnitId, ModuleName)` provider.
-- A definite unit-id is Cabal/GHC's hash for an indefinite unit plus its instantiation.
-- Mixin linking is Cabal's resolution of `mixins:` into concrete hole mappings.
-
-Cabal's `plan.json` lists each instantiated unit but not what fills its holes.
-Penance derives the assignment from the consumer's `mixins`, computes the
-unit-id with Cabal's own hash, and fails if that unit is not in the plan.
+Cabal's `plan.json` lists each instantiation but not what fills its holes. Penance
+derives that from the user's `mixins`, computes the unit ID with Cabal's own hash,
+and fails if that unit is not in the plan.
 
 ## What Component Mode Builds
 
@@ -19,9 +15,6 @@ unit-id with Cabal's own hash, and fails if that unit is not in the plan.
 - each instantiation is compiled once under its full unit-id, against the
   implementations that fill its holes
 - a consumer sees modules under the names its `mixins` give them
-
-`penanceBackpackInstances` builds and runs two programs that instantiate one
-library differently.
 
 ## What `mixins` Can Say
 
@@ -79,7 +72,8 @@ edit. This holds for every library, not just Backpack ones.
 
 ## HLS and multi-repl
 
-HLS and `cabal repl --enable-multi-repl` cannot load indefinite libraries. In the
+HLS and `cabal repl --enable-multi-repl` cannot load indefinite libraries, so plain
+`repent` writes no `hie.yaml` for these projects. In the
 development shell, this writes a version of the project that they can load:
 
 ```sh
@@ -103,27 +97,3 @@ jumps to definitions work as usual. The differences from a real build are:
 
 `checks.<system>.backpack-projection` builds two projections with Cabal, loads
 them in `multi-repl`, and checks their sources with HLS.
-
-## Worked Example
-
-Suppose `abstract-map` exposes:
-
-```cabal
-library
-  exposed-modules: UsesMap
-  signatures: Data.MyAbstractMap
-```
-
-Two consumers instantiate the hole:
-
-```cabal
-mixins:
-  intmap-impl (Data.IntMapImpl as Data.MyAbstractMap)
-```
-
-```cabal
-mixins:
-  hashmap-impl (Data.HashMapImpl as Data.MyAbstractMap)
-```
-
-Cabal/GHC computes two distinct definite unit-ids. `penance` reuses those unit-ids verbatim and emits separate instantiation graphs. If `Data.IntMapImpl` changes its exported interface, only the `intmap-impl` instantiation and its downstream consumers rebuild.

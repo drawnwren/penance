@@ -6,20 +6,23 @@ All notable project changes will be recorded here.
 
 - Faster edits and builds in component mode: package databases are no longer
   merged in derivations of their own, a program that is only `Main` compiles and
-  links in one, and the interface canonicalizer is compiled ahead of time.
+  links in one, and the interface canonicalizer is a native program.
+- The project's own GHC now compiles the interface canonicalizer, instead of Penance
+  shipping a Wasm file per GHC series. The outputs `ghcWasmIfaceCanonicalizer` and
+  `ghcWasmIfaceCanonicalizerBuilt` are gone.
 - Penance finds the local libraries that splices run, so most components that use
   Template Haskell no longer recompile when the code of a library changes.
   `x-splice-depends` still overrides it.
 - Libraries are compiled only once unless a splice runs them, and GHC gets more
   memory. `lib` outputs no longer always contain a shared library.
+- `repent` writes an `hie.yaml`, so that HLS loads local packages from source instead
+  of having Cabal compile them first. It never replaces your own; `--no-hie` turns it
+  off.
 - Added lock-backed component builds with no-IFD evaluation.
-- Added GHC-Wasm project normalization and interface canonicalization.
+- Added project normalization in Wasm, and interface canonicalization.
 - Added experimental module-granular dynamic derivations.
 - Added `repent`, locked Hackage sdist expressions, architecture proofs, and
   haskell.nix comparison benchmarks.
-- `repent` now resolves Cabal conditionals with the solved flags, platform, and
-  compiler, and records `defaultLanguage`, `ghcOptions`, and `cppOptions`.
-  Regenerate existing locks to pick these up.
 - Fixed `cabal.project` parsing of colon-free sections, unspaced constraints,
   and values containing `--`.
 - Native libraries that share a name with a Haskell package, such as `libpq` and
@@ -48,7 +51,7 @@ All notable project changes will be recorded here.
   into the lock and the locked build. Previously they were ignored after solving.
   Wider scopes and `allow-older` are now errors.
 - **Breaking:** Penance needs GHC 9.12 or 9.14. Older releases lack
-  `-fobject-determinism`, and each series needs its own interface canonicalizer. Change `compiler`, then run `repent`.
+  `-fobject-determinism`, and the interface canonicalizer supports only these series. Change `compiler`, then run `repent`.
 - Backpack: `requires` renaming, renamed modules of indefinite libraries, several
   instantiations in one component, and signatures implemented by Hackage or GHC
   packages. Indefinite sublibraries now build too.

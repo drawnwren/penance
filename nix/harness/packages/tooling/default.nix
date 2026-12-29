@@ -114,104 +114,10 @@ let
         wasm-tools parse build/split.wat -o "$out/planner.wasm"
         wasm-tools validate "$out/planner.wasm"
       '';
-  # GHC changes its interface format between series and reads only its own, so
-  # there is one canonicalizer per supported series.
-  ifaceCanonicalizerWasm = {
-    "9.12" = ../../../iface-canonicalizer-9.12.wasm;
-    "9.14" = ../../../iface-canonicalizer-9.14.wasm;
-  };
-  ghcWasmIfaceCanonicalizerBuilt =
-    pkgs.runCommand "penance-iface-canonicalizer-ghc-wasm-built-0.1.0" { }
-      (
-        pkgs.lib.concatMapStrings (
-          series:
-          let
-            toolchain = ghcWasm.packages.${system}."all_${pkgs.lib.replaceStrings [ "." ] [ "_" ] series}";
-          in
-          ''
-            mkdir -p build-${series} "$out"
-            (
-              export PATH="${toolchain}/bin:$PATH"
-
-              # GHC links packages in the order of the package cache, and the
-              # toolchain's cache has the order of the file system it was unpacked on.
-              global="$(wasm32-wasi-ghc --print-global-package-db)"
-              packages="$PWD/packages-${series}"
-              wasm32-wasi-ghc-pkg init "$packages"
-              for conf in "$global"/*.conf; do
-                sed "s|\''${pkgroot}|$(dirname "$global")|g" "$conf" > package.conf
-                wasm32-wasi-ghc-pkg --global-package-db="$packages" register --force package.conf
-              done
-
-              wasm32-wasi-ghc \
-                -clear-package-db \
-                -package-db "$packages" \
-                -O2 \
-                -Wall \
-                -package ghc \
-                -package directory \
-                -odir build-${series} \
-                -hidir build-${series} \
-                -o build-${series}/penance-iface-canon.wasm \
-                ${../../../../planner-bin/src/IfaceCanonMain.hs}
-              wasm-opt -Oz build-${series}/penance-iface-canon.wasm -o "$out/iface-canonicalizer-${series}.wasm"
-            )
-          ''
-        ) (builtins.attrNames ifaceCanonicalizerWasm)
-      );
-  # Machine code, so that wasmtime does not compile the module in every build.
-  # Naming the target keeps out instructions that only the building machine has.
-  ifaceCanonicalizerNative = pkgs.runCommand "penance-iface-canonicalizer-native" { } (
-    ''
-      export HOME="$TMPDIR"
-      mkdir "$out"
-    ''
-    + pkgs.lib.concatStrings (
-      pkgs.lib.mapAttrsToList (series: wasm: ''
-        ${pkgs.wasmtime}/bin/wasmtime compile \
-          --target ${pkgs.stdenv.hostPlatform.rust.rustcTarget} \
-          ${wasm} -o "$out/${series}.cwasm"
-      '') ifaceCanonicalizerWasm
-    )
-  );
-  ghcWasmIfaceCanonicalizer = pkgs.writeShellApplication {
-    name = "penance-iface-canon";
-    text = ''
-      version=
-      previous=
-      for argument in "$@"; do
-        if [ "$previous" = --expect-version ]; then
-          version="$argument"
-        fi
-        previous="$argument"
-      done
-      case "$version" in
-    ''
-    + pkgs.lib.concatStrings (
-      pkgs.lib.mapAttrsToList (series: _wasm: ''
-        ${
-          pkgs.lib.replaceStrings [ "." ] [ "" ] series
-        }[0-9]*) module=${ifaceCanonicalizerNative}/${series}.cwasm ;;
-      '') ifaceCanonicalizerWasm
-    )
-    + ''
-        *)
-          echo "penance-iface-canon: no canonicalizer for GHC interface version '$version'; supported GHC series: ${pkgs.lib.concatStringsSep ", " (builtins.attrNames ifaceCanonicalizerWasm)}" >&2
-          exit 1
-          ;;
-      esac
-      if [ -n "''${TMPDIR:-}" ]; then
-        export HOME="$TMPDIR"
-        export XDG_CACHE_HOME="$TMPDIR/.cache"
-      fi
-      exec ${pkgs.wasmtime}/bin/wasmtime run --allow-precompiled --dir / "$module" "$@"
-    '';
-  };
   penanceIfaceCanonicalizerProof =
     pkgs.runCommand "penance-iface-canonicalizer-proof"
       {
         nativeBuildInputs = [
-          ghcWasmIfaceCanonicalizer
           pkgs.gawk
           pkgs.gnugrep
         ];
@@ -238,6 +144,7 @@ let
 
         prove_version() {
           ghc="$1"
+          penance_iface_canon="$2"
           compiler_version="$("$ghc" --numeric-version)"
           label="ghc-$compiler_version"
           iface_version="$(printf '%s' "$compiler_version" | tr -d .)"
@@ -260,39 +167,39 @@ let
             exit 1
           fi
 
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject.hi" \
             --expect-version "$iface_version"
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-again.hi" \
             --expect-version "$iface_version"
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/body-edit/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-body.hi" \
             --expect-version "$iface_version"
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/api-edit/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-api.hi" \
             --expect-version "$iface_version"
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-dep-a.hi" \
             --expect-version "$iface_version" \
             --dependency-interface /nix/store/00000000000000000000000000000000-dep-a
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-dep-b.hi" \
             --expect-version "$iface_version" \
             --dependency-interface /nix/store/00000000000000000000000000000000-dep-b
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-deps-ab.hi" \
             --expect-version "$iface_version" \
             --dependency-interface /nix/store/00000000000000000000000000000000-dep-a \
             --dependency-interface /nix/store/00000000000000000000000000000000-dep-b
-          penance-iface-canon \
+          "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$canon/IfaceSubject-deps-ba.hi" \
             --expect-version "$iface_version" \
@@ -335,7 +242,7 @@ let
               -hidir .
           )
 
-          if penance-iface-canon \
+          if "$penance_iface_canon" \
             --input "$root/baseline/IfaceSubject.hi" \
             --output "$root/wrong-version.hi" \
             --expect-version wrong; then
@@ -344,12 +251,19 @@ let
           fi
         }
 
-        prove_version ${hpkgs.ghc}/bin/ghc
-        prove_version ${pkgs.haskell.compiler.ghc9141}/bin/ghc
+        ${pkgs.lib.concatMapStrings
+          (ghc: ''
+            prove_version ${ghc}/bin/ghc ${penanceLib.ifaceCanonicalizerFor "ghc-${ghc.version}"}/bin/penance-iface-canon
+          '')
+          [
+            hpkgs.ghc
+            pkgs.haskell.compiler.ghc9141
+          ]
+        }
 
         mkdir -p "$out"
         printf '%s\n' \
-          'GHC-Wasm canonicalizer proof passed for every configured native GHC.' \
+          'Interface canonicalizer proof passed for every configured GHC.' \
           > "$out/proof.txt"
       '';
   # Compiles the same modules one at a time and in parallel with the flags the
@@ -385,7 +299,6 @@ let
     inherit (pkgs) lib;
     plannerWasm = ../../../planner.wasm;
     penancePlanner = plannerBin;
-    ifaceCanonicalizer = ghcWasmIfaceCanonicalizer;
     repent = repentTool;
   };
   loweredLockFixtures = builtins.fromJSON (
@@ -622,8 +535,6 @@ in
     repentTool
     penanceDocs
     ghcWasmPlanner
-    ghcWasmIfaceCanonicalizerBuilt
-    ghcWasmIfaceCanonicalizer
     penanceIfaceCanonicalizerProof
     penanceParallelDeterminismProof
     penanceLib

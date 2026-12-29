@@ -37,7 +37,6 @@ jobs:
             linux_only=(
               ".#checks.$system.repent-lock-proof"
               ".#checks.$system.planner-wasm-provenance"
-              ".#checks.$system.iface-canonicalizer-wasm-provenance"
             )
           fi
           nix build -L --keep-going \
@@ -56,6 +55,7 @@ jobs:
             ".#checks.$system.generated-modules" \
             ".#checks.$system.backpack-mixins" \
             ".#checks.$system.backpack-projection" \
+            ".#checks.$system.hie" \
             ".#checks.$system.backpack-rebuild-matrix" \
             ".#checks.$system.incremental-9_14" \
             ".#checks.$system.splice-depends-9_14" \

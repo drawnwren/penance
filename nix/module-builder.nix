@@ -5,7 +5,7 @@
   lib,
   pkgs,
   penancePlanner,
-  ifaceCanonicalizer,
+  ifaceCanonicalizerFor,
   stdDevGhcOptions,
   sanitizeName,
   shellArrayLines,
@@ -230,7 +230,7 @@ let
     pkgs.coreutils
     pkgs.findutils
     pkgs.gnugrep
-    ifaceCanonicalizer
+    (ifaceCanonicalizerFor lock.compiler)
   ];
   recursiveNixConfig = pkgs.writeTextDir "nix.conf" ''
     experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix

@@ -2,7 +2,7 @@ module Main (main) where
 
 import Control.Concurrent.Async (mapConcurrently_)
 import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
-import Control.Exception (bracket_, handle, onException)
+import Control.Exception (IOException, bracket_, handle, onException)
 import Control.Monad (filterM, forM_, unless, when)
 import Data.Char (isSpace)
 import qualified Data.ByteString as BS
@@ -23,8 +23,9 @@ import Penance.CabalPlan
 import Penance.CabalPlan (withTemporaryDirectory)
 import qualified Penance.CabalPlan as CabalPlan
 import Penance.Error (renderPenanceError)
+import Penance.Hie (hieDirectory, hieFiles, hieMarker)
 import qualified Penance.Json as Json
-import Penance.ProjectLowerer (lowerProject)
+import Penance.ProjectLowerer (loadProject, lowerProject)
 import Penance.Projection (Projection (..), marker, projectionDirectory, projectionFiles)
 import Penance.Repent.Lock (externalUnitExpressionName, lockJson)
 import Penance.Repent.PackageSet
@@ -60,6 +61,7 @@ import System.Directory
   , doesFileExist
   , findExecutable
   , listDirectory
+  , makeAbsolute
   , removeDirectoryRecursive
   , removeFile
   , renameFile
@@ -92,6 +94,7 @@ data Options = Options
   , optStackage :: Maybe String
   , optJobs :: Int
   , optRefreshHackageNix :: Bool
+  , optHie :: Bool
   }
   deriving (Eq, Show)
 
@@ -112,6 +115,7 @@ data OptionState = OptionState
   , stateStackage :: Maybe String
   , stateJobs :: Int
   , stateRefreshHackageNix :: Bool
+  , stateHie :: Bool
   }
   deriving (Eq, Show)
 
@@ -149,7 +153,7 @@ runProjection args = do
   where
     writtenHere path = do
       exists <- doesFileExist path
-      if exists then ((marker `isPrefixOf`) . drop 1 . dropWhile (/= ' ')) <$> readUtf8File path else pure True
+      if exists then (\text -> any (`isPrefixOf` drop 1 (dropWhile (/= ' ') text)) [marker, hieMarker]) <$> readUtf8File path else pure True
 
 run :: IO ()
 run = do
@@ -236,7 +240,40 @@ run = do
       putStrLn ("repent: wrote " ++ path)
     Nothing ->
       when (optCheck opts == Nothing) (putStr rendered)
+  when (optHie opts) (writeHie (optProject opts) lock)
   exitSuccess
+
+-- | Set up HLS. The lock is already written, so problems here are only reported.
+writeHie :: FilePath -> Json.Json -> IO ()
+writeHie project lock =
+  handle (\problem -> note ("could not write hie.yaml: " ++ show (problem :: IOException))) $ do
+    exists <- doesFileExist file
+    first <- if exists then firstLine <$> readUtf8File file else pure ""
+    root <- makeAbsolute project
+    loaded <- loadProject (readProjectSource project) lock
+    case loaded >>= hieFiles root of
+      _
+        | exists && first == "# " ++ marker -> pure ()
+        | exists && first /= "# " ++ hieMarker ->
+            note "kept hie.yaml, which repent did not write"
+      Left reason -> do
+        when exists (removeFile file)
+        clean
+        note ("did not write hie.yaml, so HLS will run Cabal: " ++ reason)
+      Right files -> do
+        clean
+        -- `hie.yaml` last, so that it never names a file that is not there.
+        forM_ (reverse files) $ \(path, contents) -> do
+          createDirectoryIfMissing True (takeDirectory (project </> path))
+          writeUtf8File (project </> path) contents
+        putStrLn ("repent: wrote " ++ file ++ " for HLS; keep it and dist-penance out of Git")
+  where
+    file = project </> "hie.yaml"
+    firstLine = takeWhile (/= '\n')
+    note message = hPutStrLn stderr ("repent: " ++ message)
+    clean = do
+      stale <- doesDirectoryExist (project </> hieDirectory)
+      when stale (removeDirectoryRecursive (project </> hieDirectory))
 
 readProjectSource :: FilePath -> FilePath -> IO (Maybe BS.ByteString)
 readProjectSource project path = do
@@ -300,6 +337,7 @@ parseOptions args = do
           , stateStackage = envStackage
           , stateJobs = jobs
           , stateRefreshHackageNix = False
+          , stateHie = True
           }
   go initial args >>= requireOptions
   where
@@ -326,6 +364,7 @@ parseOptions args = do
           parsedJobs <- parseJobs value
           go state {stateJobs = parsedJobs} rest
         "--refresh" : rest -> go state {stateRefreshHackageNix = True} rest
+        "--no-hie" : rest -> go state {stateHie = False} rest
         "-h" : _ -> usage >> exitSuccess
         "--help" : _ -> usage >> exitSuccess
         flag : _ -> die ("unknown option: " ++ flag)
@@ -405,13 +444,15 @@ parseOptions args = do
           , optStackage = stateStackage state
           , optJobs = stateJobs state
           , optRefreshHackageNix = stateRefreshHackageNix state
+          , -- Only for a project's own lock, not one written elsewhere.
+            optHie = stateHie state && stateOut state == Nothing && check == Nothing
           }
 
 usage :: IO ()
 usage =
   putStrLn $
     unlines
-      [ "usage: repent [--project DIR] [--compiler GHC] [--ghc-pkg FILE] [--cabal FILE] [--cabal2nix FILE] [--nix FILE] [--index-state TS] [--plan-json FILE] [--out FILE] [--check FILE] [--hackage-nix-dir DIR] [--package-set FILE | --package-set-out FILE] [--stackage RESOLVER] [--jobs N] [--refresh]"
+      [ "usage: repent [--project DIR] [--compiler GHC] [--ghc-pkg FILE] [--cabal FILE] [--cabal2nix FILE] [--nix FILE] [--index-state TS] [--plan-json FILE] [--out FILE] [--check FILE] [--hackage-nix-dir DIR] [--package-set FILE | --package-set-out FILE] [--stackage RESOLVER] [--jobs N] [--refresh] [--no-hie]"
       , ""
       , "Generate a deterministic unit lock from Cabal's elaborated plan.json."
       , "By default repent runs cabal build --dry-run; --plan-json consumes an existing plan."
@@ -420,6 +461,7 @@ usage =
       , "--package-set-out creates or extends a Nix package set from the solved external units and records its hash in the project lock."
       , "--jobs bounds concurrent cabal2nix processes; PENANCE_JOBS and the processor count provide its defaults."
       , "--refresh regenerates Hackage expressions that are already present."
+      , "--no-hie leaves hie.yaml alone. By default repent writes one, so that HLS need not run Cabal, but never replaces your own."
       , "--check compares the generated bytes with an existing lock file."
       , ""
       , "repent projection [--project DIR]"

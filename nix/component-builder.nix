@@ -3,7 +3,7 @@
   # This function itself, for building instantiations.
   buildLocalLibrary,
   pkgs,
-  ifaceCanonicalizer,
+  ifaceCanonicalizerFor,
   modulePath,
   componentDependencyNames,
   componentFlagValues,
@@ -250,11 +250,6 @@ let
   packageName =
     "penance-${sanitizeName pkg.name}-${sanitizeName component.name}"
     + lib.optionalString (instantiation != null) "-${lib.last (lib.splitString "+" unitId)}";
-  canonicalizer =
-    if ifaceCanonicalizer == null then
-      throw "penanceProject: libraries require ifaceCanonicalizer"
-    else
-      ifaceCanonicalizer;
   libDrv =
     pkgs.runCommand packageName
       (
@@ -266,7 +261,7 @@ let
           ++ lib.optional keepObjects "objects";
           nativeBuildInputs = [
             hpkgs.ghc
-            canonicalizer
+            (ifaceCanonicalizerFor lock.compiler)
             pkgs.findutils
           ]
           ++ nativeBuildInputs;
@@ -534,7 +529,7 @@ let
                         "iface"
                         "out"
                       ];
-                      interfaceCanonicalizer = "ghc-wasm";
+                      interfaceCanonicalizer = "ghc-api";
                       localDependencyDb = compileLocalDbAttr;
                     }
                   )

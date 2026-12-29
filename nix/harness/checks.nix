@@ -227,6 +227,12 @@ forAllSystems (
     features-9_14 = self.packages.${system}.penanceGhc914;
     custom-setup = self.packages.${system}.penanceCustomSetup;
     generated-modules = self.packages.${system}.penanceGeneratedModules;
+    hie = import ./hie.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+      inherit (self.packages.${system}) repent;
+    };
     backpack-projection = self.packages.${system}.penanceBackpackProjection;
     backpack-mixins = self.packages.${system}.penanceBackpackMixins;
     backpack-rebuild-matrix = self.packages.${system}.penanceBackpackRebuildMatrix;
@@ -332,34 +338,8 @@ forAllSystems (
     unit-cache-isolation = self.packages.${system}.penanceUnitCacheIsolation;
     multi-instance-external = self.packages.${system}.penanceMultiInstanceExternal;
     local-th-dependency = self.packages.${system}.penanceLocalThDependency;
-    ghc-wasm-iface-canonicalizer = self.packages.${system}.ghcWasmIfaceCanonicalizer;
-    iface-canonicalizer-wasm-provenance =
-      pkgs.runCommand "penance-iface-canonicalizer-wasm-provenance"
-        {
-          nativeBuildInputs = [
-            pkgs.coreutils
-            pkgs.diffutils
-          ];
-        }
-        ''
-          built=${self.packages.${system}.ghcWasmIfaceCanonicalizerBuilt}
-          for committed in ${../iface-canonicalizer-9.12.wasm} ${../iface-canonicalizer-9.14.wasm}; do
-            name="$(basename "$committed" | cut -d- -f2-)"
-            cmp "$committed" "$built/$name"
-
-            cp "$built/$name" corrupt.wasm
-            chmod u+w corrupt.wasm
-            printf '\\000' | dd of=corrupt.wasm bs=1 seek=1 count=1 conv=notrunc status=none
-            if cmp -s "$committed" corrupt.wasm; then
-              echo "corrupted $name unexpectedly matched the committed artifact" >&2
-              exit 1
-            fi
-          done
-
-          touch "$out"
-        '';
     parallel-determinism-proof = self.packages.${system}.penanceParallelDeterminismProof;
-    ghc-wasm-iface-canonicalizer-proof = self.packages.${system}.penanceIfaceCanonicalizerProof;
+    iface-canonicalizer-proof = self.packages.${system}.penanceIfaceCanonicalizerProof;
     bench-surface-parity =
       pkgs.runCommand "penance-bench-surface-parity"
         {

@@ -36,7 +36,7 @@
       "haskellNixAttr": "haskellNixSimpleLib",
       "required": true,
       "failure": null,
-      "notes": "The penance target is the lock-built simple-lib component from penanceProject: Nix reads schema-1 penance.lock, builds a content-addressed library with a GHC-Wasm-canonicalized real interface output plus real objects/archive, and compares it with the haskell.nix simple library build."
+      "notes": "The penance target is the lock-built simple-lib component from penanceProject: Nix reads penance.lock, builds a content-addressed library with a canonicalized real interface output plus real objects/archive, and compares it with the haskell.nix simple library build."
     },
     {
       "id": "M2-static-unit-bench",
@@ -48,7 +48,7 @@
       "haskellNixAttr": "haskellNixBenchExe",
       "required": true,
       "failure": null,
-      "notes": "The penance target is the lock-built benchmark executable from penanceProject: Nix reads schema-1 penance.lock, compiles the executable against dbIface, links it against dbFull, and smoke-tests the generated output, compared with the haskell.nix executable build."
+      "notes": "The penance target is the lock-built benchmark executable from penanceProject: Nix reads penance.lock, compiles the executable against dbIface, links it against dbFull, and smoke-tests the generated output, compared with the haskell.nix executable build."
     },
     {
       "id": "M4-module-granularity",

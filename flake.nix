@@ -46,7 +46,6 @@
         import ./nix/lib.nix {
           inherit pkgs;
           inherit (pkgs) lib;
-          ifaceCanonicalizer = self.packages.${system}.ghcWasmIfaceCanonicalizer;
           penancePlanner = self.packages.${system}.plannerBin;
           repent = self.packages.${system}.repent;
         }

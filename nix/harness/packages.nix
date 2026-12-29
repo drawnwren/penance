@@ -84,8 +84,6 @@ forAllSystems (
       penanceDocs
       penanceIfaceCanonicalizerProof
       penanceParallelDeterminismProof
-      ghcWasmIfaceCanonicalizer
-      ghcWasmIfaceCanonicalizerBuilt
       ghcWasmPlanner
       ;
 

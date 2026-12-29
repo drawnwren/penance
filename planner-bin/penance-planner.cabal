@@ -41,6 +41,7 @@ library
     Penance.Dyndrv
     Penance.Error
     Penance.GhcMakefile
+    Penance.Hie
     Penance.Json
     Penance.Json.Decode
     Penance.ProjectLowerer

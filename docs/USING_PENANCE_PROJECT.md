@@ -3,7 +3,8 @@
 `penance.lib.<system>.penanceProject` turns a source tree and committed
 `penance.lock` into Nix packages, checks, and development shells. Evaluation reads
 `.cabal` files with the Cabal library compiled to Wasm; it never solves, and it
-works with IFD disabled. It requires `builtins.wasm`.
+works with IFD disabled. It needs Determinate Nix with `wasm-builtin` and
+`ca-derivations`; see the [README](https://github.com/drawnwren/penance#prerequisites).
 
 ```nix
 project = penance.lib.${system}.penanceProject {
@@ -60,9 +61,9 @@ and environment.
 
 ## Rebuilds
 
-Every Haskell output is content-addressed, so evaluators and builders need the
-`ca-derivations` feature. When a library is rebuilt with an unchanged interface,
-the components that import it are not compiled again; programs are only linked.
+When a library is rebuilt with an unchanged interface, the libraries that import it
+are not compiled again, and programs are only linked. A program whose only module is
+`Main` compiles and links in one step, so it does compile again.
 
 A component that uses Template Haskell is different: it is compiled again when
 the code of a library that its splices run changes. Penance reads the splices to
@@ -99,8 +100,9 @@ field if that happens.
 
 With `mode = "module"`, `packages.<name>.components."exe:<name>"` is a program
 built from one content-addressed derivation per module. It is experimental and
-needs `dynamic-derivations` and `recursive-nix` on the
-evaluator and builders.
+needs `dynamic-derivations` and `recursive-nix` on the evaluator and builders.
+`checks` and `devShells` are empty in this mode; take them from a second project in
+component mode, which uses the same lock.
 
 Programs may depend on Hackage packages, other local packages, and sublibraries.
 Those are built as in component mode, and `packages.<name>.components.lib` is the
@@ -108,8 +110,7 @@ component build. The library of the program's own package is split into modules
 too, if its language, default extensions, `ghc-options` and `cpp-options` are the
 program's.
 
-It is built whole if it has C sources or native libraries, if it or the program
-uses `mixins`, or if the package has a setup script.
+See [Architecture](ARCHITECTURE.md#module-mode) for when it is built whole instead.
 
 ## Generated modules and file inputs
 
@@ -145,8 +146,8 @@ package, but the components only rebuild if its results change.
 
 ## Incremental builds
 
-Normally, changing one module recompiles its whole library and every library
-that depends on it. With `incrementalFrom`, each component starts from the
+Normally, changing one module recompiles its whole library, and if the library's
+interface changes, every library that uses it. With `incrementalFrom`, each component starts from the
 objects of an earlier build, and GHC recompiles only what changed since:
 
 ```nix
@@ -190,15 +191,9 @@ Backpack libraries and components with a different GHC compile from scratch.
 
 ## Source ownership and cache keys
 
-`src` is an exact cache boundary chosen by the caller. Every file admitted by
-that path is included in the planner's source manifest, so changing a README,
-editor file, or generated result under `src` reruns planning. Penance does not
-silently filter user sources. This is especially important for components
-whose Cabal `hs-source-dirs` is `.`: every admitted package-level file is part
-of that component's source projection.
-
-Apply filtering before calling `penanceProject` when repository-wide files
-should not affect the build:
+Penance does not filter `src`. Each component is built from its own source
+directories, but one whose `hs-source-dirs` is `.` sees every file of its package.
+Filter before calling `penanceProject` when other files should not affect the build:
 
 ```nix
 projectSrc = builtins.path {
@@ -214,9 +209,7 @@ projectSrc = builtins.path {
 project = penance.lib.${system}.penanceProject { src = projectSrc; };
 ```
 
-The filter is visible in the consumer flake and remains entirely under caller
-control. `lib.fileset.toSource` is equally suitable for more precise source
-sets.
+`lib.fileset.toSource` works too.
 
 ## One package set, many projects
 
@@ -303,36 +296,47 @@ changes its hash, refresh every affected project lock in the same repository
 change. Inside a project shell configured as above, plain `repent` reads the
 shared set through `PENANCE_PACKAGE_SET` and performs a strict solve against it.
 
-```mermaid
-flowchart LR
-  set["penance-package-set.nix<br/>recursive package definitions + exact recipes"]
-  expressions["nix/penance-hackage<br/>hash-pinned expressions"]
-  dogProject["server-dog/cabal.project"]
-  catProject["server-cat/cabal.project"]
-  dogLock["server-dog/penance.lock<br/>packageSetHash"]
-  catLock["server-cat/penance.lock<br/>packageSetHash"]
-  dogBuild["server-dog derivations"]
-  catBuild["server-cat derivations"]
+## Solving
 
-  set --> dogProject --> dogLock --> dogBuild
-  set --> catProject --> catLock --> catBuild
-  expressions --> dogBuild
-  expressions --> catBuild
-```
+`includeRepent = true` puts `repent` in the development shells, along with a pinned
+Hackage index. Run it after changing dependencies, components or package versions;
+evaluation stops with a message when the lock is out of date. Adding modules or
+changing options needs no new solve. Commit `penance.lock` and
+`nix/penance-hackage/`, and review both.
 
-## Generating the first lock
+- Hackage expressions that are already present are kept. `--refresh` makes them again.
+- `--jobs N` or `PENANCE_JOBS` limits how many are made at once.
+- `repent --check penance.lock` compares without writing.
+- Constraints in `cabal.project` apply to setup dependencies and build tools too,
+  unless they name a scope such as `setup.foo`.
 
-For an unlocked component project, set `includeRepent = true` and supply
-`compiler` and `index-state`. Export `project.devShells.default` as the
-flake's default shell. Run `nix develop -c repent` from the Cabal project
-root and add the generated lock and Hackage expressions to Git. The
-bootstrap shell has the compiler, Cabal and solver but no package-specific
-shells. Without `includeRepent` the unlocked shell set remains empty.
+### Editor setup
 
-Without a lock, reading `packages` is an error, so only export project packages once
-`penance.lock` exists. See the README for a complete conditional export.
+`repent` also writes `hie.yaml`, and the files it names in `dist-penance/hie`. HLS
+then loads all local packages from source, instead of having Cabal compile those that
+a file depends on. An error in one package shows up in the others right away.
 
-## Relaxing a dependency's upper bound
+- Keep `hie.yaml` and `dist-penance` in `.gitignore`: they contain absolute paths.
+- Run `repent` again after changing a `.cabal` file or moving the project.
+- HLS must be built with the project's GHC. `project.tools.haskell-language-server`
+  is; the shells do not include it.
+- `repent` never replaces an `hie.yaml` that it did not write. `--no-hie` skips this
+  step.
+- Options from the Nix `ghcOptions` argument are not included.
+
+`repent` writes no `hie.yaml`, says why, and leaves HLS to run Cabal if a component
+uses `mixins` or Backpack (see [Backpack](BACKPACK.md#hls-and-multi-repl)), has a setup
+script, modules made by a preprocessor or a local build tool, or, in a project with
+splices, a library with C code or native libraries.
+
+### The first lock
+
+Without a lock, set `includeRepent = true`, `compiler` and `index-state`, and run
+`nix develop -c repent` in the Cabal project's directory. `devShells.default` is then
+the only shell, and reading `packages` is an error, so export packages only once
+`penance.lock` exists. The README's example does this.
+
+### Relaxing a dependency's upper bound
 
 When a Hackage package's upper bound lags the compiler, name the package and the
 dependency in `cabal.project`, then run `repent`:
@@ -365,22 +369,13 @@ local packages, so entries for them only affect the solve.
 ## Outputs
 
 - `packages.<package>.components.<component>` contains each local build.
-- `checks` contains test/benchmark execution derivations.
-- `devShells.default` contains the full locked closure.
-- `devShells.packages.<package>` contains that package's local dependency closure.
+- `checks` contains derivations that run each test suite and benchmark.
+- `devShells.default` has GHC with every external package in the lock, and Cabal.
+- `devShells.packages.<package>` has only what that package and its local
+  dependencies need.
 - `tools` exposes a curated set of developer executables from the compiler's
   package set: `cabal-fmt`, `cabal-install`, `fourmolu`, `ghcid`,
   `haskell-language-server`, `hlint`, `hoogle`, and `ormolu`.
-- `capabilities` reports which lock and dynamic surfaces are available.
-
-`tools` is intentionally a whitelist rather than the complete compiler package
-set. It is suitable for composing project shells and editor environments, but
-project dependencies must continue to come from `packages` and the committed
-lock graph.
-
-Set `includeRepent = true` and run `repent` from a Penance development shell
-after changing dependencies, components, or package versions; evaluation stops
-with a message when the lock is out of date. Other `.cabal` edits need no solve. Commit both `penance.lock` and
-`nix/penance-hackage/`; evaluation treats them as the human-reviewed trust
-boundary. Keep the option disabled for ordinary build shells to avoid carrying
-the pinned Hackage index in their closure.
+  Of these, the shells include only `cabal-install`.
+- `incrementalBase` is the earlier project that `incrementalFrom` describes.
+- `capabilities` says whether the project has a lock and which mode it uses.

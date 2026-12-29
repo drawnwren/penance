@@ -3,7 +3,6 @@
   pkgs,
   plannerWasm ? ./planner.wasm,
   penancePlanner ? null,
-  ifaceCanonicalizer ? null,
   repent ? null,
 }:
 
@@ -187,7 +186,7 @@ let
     else
       packageAttr;
 
-  # Each GHC series has its own interface format, and so its own canonicalizer.
+  # The canonicalizer uses the GHC API, which changes between series.
   canonicalSeries = [
     "9.12"
     "9.14"
@@ -940,6 +939,18 @@ let
         ghc -isrc -outputdir build -package Cabal-syntax ${./tools/RelaxBounds.hs} -o "$out/bin/relax-bounds"
       '';
 
+  # GHC reads only interfaces of its own version, so the compiler that writes them
+  # also compiles this. As above, it runs on the building machine.
+  ifaceCanonicalizerFor =
+    compiler:
+    pkgs.runCommand "penance-iface-canon"
+      { nativeBuildInputs = [ (compilerPackagesFor compiler).ghc ]; }
+      ''
+        mkdir -p "$out/bin" build
+        ghc -O1 -outputdir build -package ghc -package directory \
+          ${../planner-bin/src/IfaceCanonMain.hs} -o "$out/bin/penance-iface-canon"
+      '';
+
   # Drop just the upper bounds the lock lists for this unit.
   relaxBoundsCommand =
     compiler: unit:
@@ -1649,7 +1660,7 @@ let
       buildLocalLibrary
       lib
       pkgs
-      ifaceCanonicalizer
+      ifaceCanonicalizerFor
       modulePath
       componentDependencyNames
       componentFlagValues
@@ -1688,7 +1699,7 @@ let
       lib
       pkgs
       penancePlanner
-      ifaceCanonicalizer
+      ifaceCanonicalizerFor
       stdDevGhcOptions
       sanitizeName
       shellArrayLines
@@ -2261,7 +2272,7 @@ let
 
 in
 rec {
-  inherit lowerProject parallelMakeFlags;
+  inherit ifaceCanonicalizerFor lowerProject parallelMakeFlags;
   packageSet = packageSetFor;
 
   penanceProject =
