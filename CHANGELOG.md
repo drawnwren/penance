@@ -18,6 +18,16 @@ All notable project changes will be recorded here.
 - `repent` writes an `hie.yaml`, so that HLS loads local packages from source instead
   of having Cabal compile them first. It never replaces your own; `--no-hie` turns it
   off.
+- `tools.haskell-language-server` no longer puts a GHC without the project's packages on
+  the `PATH` of shells that include it.
+- `penanceProject` takes `overrides`, for example to patch a Hackage package for a new
+  GHC. Before, this needed a shared package set. `repent` solves with the patched
+  `.cabal` file, so a patch can change dependencies.
+- `apps.repent` runs `repent` for a project, even if its lock is out of date.
+- Sublibraries and programs of Hackage packages that nothing uses, such as the
+  benchmarks of `vector`, are no longer built if they need more packages. Those came from
+  Nixpkgs, and could bring a second build of a locked package.
+- `foreign-library` components build, including `standalone` ones.
 - Added lock-backed component builds with no-IFD evaluation.
 - Added project normalization in Wasm, and interface canonicalization.
 - Added experimental module-granular dynamic derivations.

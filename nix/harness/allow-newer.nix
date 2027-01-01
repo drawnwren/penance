@@ -44,6 +44,31 @@ let
       ) unit.relaxedBounds;
     }
   );
+  # Nix's own `patches`, on top of the relaxed bounds.
+  patchedProject = penanceLib.penanceProject {
+    inherit src;
+    hackageNix = src + "/nix/penance-hackage";
+    overrides.records-sop.package =
+      { previous, ... }:
+      previous.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          (pkgs.writeText "new-file.patch" ''
+            --- /dev/null
+            +++ b/patched
+            @@ -0,0 +1 @@
+            +patched
+          '')
+        ];
+        postInstall = (old.postInstall or "") + "cp patched $out/patched";
+      });
+  };
+  misnamed =
+    builtins.tryEval
+      (externalOf (penanceLib.penanceProject {
+        inherit src;
+        hackageNix = src + "/nix/penance-hackage";
+        overrides.record-sop = { };
+      }) "records-sop").drvPath;
   failureOf = build: pkgs.testers.testBuildFailure build;
 
   undeclared = builtins.tryEval (projectWith (removeAttrs lock [ "allowNewer" ])).compiler;
@@ -66,6 +91,7 @@ let
   '';
 in
 assert undeclared.success -> !undeclaredPackages.success;
+assert !misnamed.success;
 # Only the relaxed unit changes identity.
 assert (externalOf unrelaxed "records-sop").drvPath != records.drvPath;
 assert (externalOf unrelaxed "generics-sop").drvPath == (externalOf project "generics-sop").drvPath;
@@ -85,6 +111,10 @@ pkgs.runCommand "penance-allow-newer-proof"
   }
   ''
     test "$(${project.packages.allow-newer.components."exe:allow-newer"}/bin/allow-newer)" = relaxed
+    test "$(${
+      patchedProject.packages.allow-newer.components."exe:allow-newer"
+    }/bin/allow-newer)" = relaxed
+    grep -qx patched ${externalOf patchedProject "records-sop"}/patched
 
     # Without the exceptions Cabal still refuses the build.
     grep -q 'deepseq >=1.3 && <1.5' "$bounded/testBuildFailure.log"

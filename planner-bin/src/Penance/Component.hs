@@ -30,6 +30,7 @@ import Distribution.PackageDescription
   , BuildInfo (..)
   , Dependency (..)
   , Executable (..)
+  , ForeignLib (..)
   , GenericPackageDescription
   , Library (..)
   , PackageDescription (..)
@@ -126,6 +127,7 @@ componentsFromDescription desc =
   filter (buildable . lockComponentBuildInfo) $
     maybe [] (\lib -> [libraryComponent (LockComponentName "lib") lib]) (library desc)
       ++ map subLibraryComponent (subLibraries desc)
+      ++ map foreignLibraryComponent (foreignLibs desc)
       ++ map executableComponent (executables desc)
       ++ map testSuiteComponent (testSuites desc)
       ++ map benchmarkComponent (benchmarks desc)
@@ -148,6 +150,22 @@ libraryComponent name lib =
 
 subLibraryComponent :: Library -> LockComponent
 subLibraryComponent lib = libraryComponent (libraryComponentName (libName lib)) lib
+
+foreignLibraryComponent :: ForeignLib -> LockComponent
+foreignLibraryComponent flib =
+  let buildInfo' = foreignLibBuildInfo flib
+   in LockComponent
+        { lockComponentName = LockComponentName ("flib:" ++ prettyShow (foreignLibName flib))
+        , lockComponentKind = ForeignLibraryKind
+        , lockComponentBuildInfo = buildInfo'
+        , lockComponentModules = map prettyShow (otherModules buildInfo')
+        , lockComponentSignatures = []
+        , lockComponentMain = Nothing
+        , lockComponentNeedsFullDb = False
+        , lockComponentGenerated = []
+        , lockComponentMissing = []
+        , lockComponentSources = Map.empty
+        }
 
 executableComponent :: Executable -> LockComponent
 executableComponent exe =

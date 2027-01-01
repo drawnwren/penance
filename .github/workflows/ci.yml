@@ -49,6 +49,7 @@ jobs:
             ".#checks.$system.hackage-lock-resolution" \
             ".#checks.$system.shared-package-set" \
             ".#checks.$system.allow-newer" \
+            ".#checks.$system.patched-dependency" \
             ".#checks.$system.incremental" \
             ".#checks.$system.splice-depends" \
             ".#checks.$system.backpack-layers" \
@@ -56,6 +57,7 @@ jobs:
             ".#checks.$system.backpack-mixins" \
             ".#checks.$system.backpack-projection" \
             ".#checks.$system.hie" \
+            ".#checks.$system.foreign-library" \
             ".#checks.$system.backpack-rebuild-matrix" \
             ".#checks.$system.incremental-9_14" \
             ".#checks.$system.splice-depends-9_14" \

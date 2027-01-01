@@ -50,6 +50,7 @@ library
     Penance.ModulePlan
     Penance.Repent.Lock
     Penance.Repent.PackageSet
+    Penance.Repent.Patched
     Penance.Repent.Project
     Penance.Repent.Recipe
     Penance.Repent.Relaxation

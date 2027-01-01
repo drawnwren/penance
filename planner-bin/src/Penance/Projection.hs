@@ -267,6 +267,7 @@ projected project aliased key (packageLock, component) name includes renames hol
        in maybe (Left ("projection: no component `" ++ snd key ++ "`")) Right . listToMaybe . concat $
             [ [asMain library' | snd key == "lib", Just library' <- [library configured]]
             , [asMain library' | Just library' <- [named (sublibraryName . libName) (subLibraries configured)]]
+            , [base {foreignLibs = [flib {foreignLibBuildInfo = info}]} | Just flib <- [named (("flib:" ++) . prettyShow . foreignLibName) (foreignLibs configured)]]
             , [base {executables = [executable {buildInfo = info}]} | Just executable <- [named (("exe:" ++) . prettyShow . exeName) (executables configured)]]
             , [base {testSuites = [suite {testBuildInfo = info}]} | Just suite <- [named (("test:" ++) . prettyShow . testName) (testSuites configured)]]
             , [base {benchmarks = [bench {benchmarkBuildInfo = info}]} | Just bench <- [named (("bench:" ++) . prettyShow . benchmarkName) (benchmarks configured)]]

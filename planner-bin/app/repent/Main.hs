@@ -41,6 +41,7 @@ import Penance.Repent.PackageSet
   , packageSetStackage
   , validatePackageSetPlan
   )
+import Penance.Repent.Patched (PatchedPackages, noPatchedPackages, patchedCabalFile, readPatchedPackages)
 import Penance.Repent.Project
   ( readProjectAllowNewer
   , readProjectConstraints
@@ -95,6 +96,7 @@ data Options = Options
   , optJobs :: Int
   , optRefreshHackageNix :: Bool
   , optHie :: Bool
+  , optPatched :: PatchedPackages
   }
   deriving (Eq, Show)
 
@@ -175,6 +177,7 @@ run = do
             map qualifyConstraintForAllScopes projectConstraints
               ++ maybe [] packageSetConstraints constraintSet
         , planInput = optPlanJson opts
+        , planPatched = optPatched opts
         }
       >>= either die pure
   packages <- readProjectPackages (optCompiler opts) solved (optProject opts)
@@ -283,24 +286,26 @@ readProjectSource project path = do
 -- | A Hackage package's .cabal file as of the solve's index state, taken from
 -- the local index without network access.
 readCabalFile :: Options -> String -> IO BS.ByteString
-readCabalFile opts identifier =
-  withTemporaryDirectory "repent-cabal-file" $ \temporary -> do
-    let args =
-          [ "get"
-          , identifier
-          , "--only-package-description"
-          , "--index-state=" ++ renderIndexState (optIndexState opts)
-          , "--destdir=" ++ temporary
-          ]
-    (status, stdout, stderr') <- readProcessWithExitCode (optCabal opts) args ""
-    case status of
-      ExitSuccess -> BS.readFile (temporary </> identifier ++ ".cabal")
-      ExitFailure code ->
-        die . unlines $
-          [ "repent: could not read the .cabal file of " ++ identifier ++ " (exit " ++ show code ++ ")"
-          , stderr'
-          , stdout
-          ]
+readCabalFile opts identifier
+  | Just path <- patchedCabalFile (optPatched opts) identifier = BS.readFile path
+  | otherwise =
+      withTemporaryDirectory "repent-cabal-file" $ \temporary -> do
+        let args =
+              [ "get"
+              , identifier
+              , "--only-package-description"
+              , "--index-state=" ++ renderIndexState (optIndexState opts)
+              , "--destdir=" ++ temporary
+              ]
+        (status, stdout, stderr') <- readProcessWithExitCode (optCabal opts) args ""
+        case status of
+          ExitSuccess -> BS.readFile (temporary </> identifier ++ ".cabal")
+          ExitFailure code ->
+            die . unlines $
+              [ "repent: could not read the .cabal file of " ++ identifier ++ " (exit " ++ show code ++ ")"
+              , stderr'
+              , stdout
+              ]
 
 parseOptions :: [String] -> IO Options
 parseOptions args = do
@@ -426,9 +431,17 @@ parseOptions args = do
         case stateIndexState state of
           Just value -> pure value
           Nothing -> maybe (readProjectIndexState project) (pure . packageSetIndexState) constraintSet
+      -- A package set fixes its packages' dependencies, so patches cannot change them.
+      patched <-
+        if statePackageSet state == Nothing && statePackageSetOut state == Nothing
+          then
+            lookupEnv "PENANCE_PATCHED"
+              >>= maybe (pure noPatchedPackages) (\path -> readPatchedPackages path >>= either (die . ("repent: " ++)) pure)
+          else pure noPatchedPackages
       pure
         Options
-          { optProject = project
+          { optPatched = patched
+          , optProject = project
           , optCompiler = compiler
           , optGhcPkg = ghcPkg
           , optCabal = stateCabal state

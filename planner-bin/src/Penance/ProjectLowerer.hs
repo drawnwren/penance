@@ -14,7 +14,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import qualified Data.ByteString as BS
 import Data.Char (toLower)
-import Data.List (isInfixOf, isPrefixOf, nub, sort, sortOn, (\\))
+import Data.List (find, isInfixOf, isPrefixOf, nub, sort, sortOn, (\\))
 import qualified Data.Map.Strict as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import qualified Data.Set as Set
@@ -23,10 +23,14 @@ import Distribution.PackageDescription
   ( BuildInfo (..)
   , BuildType (..)
   , Dependency (..)
+  , ForeignLib (..)
+  , ForeignLibOption (ForeignLibStandalone)
+  , ForeignLibType (ForeignLibNativeShared)
   , Library (..)
   , ModuleReexport (..)
   , PackageDescription (..)
   , buildType
+  , foreignLibVersion
   , hcOptions
   , pkgName
   , pkgVersion
@@ -324,6 +328,7 @@ loweredComponent plan linksOf libraries configured packageName component = do
   planned <- localComponentPlan plan packageName (renderLockComponentName (lockComponentName component))
   links <- linksOf (packageName, renderLockComponentName (lockComponentName component))
   declared <- spliceDepends packageName component
+  foreignLibrary <- traverse (foreignLibraryJson packageName (resolvedPlatform plan)) (find isThis (foreignLibs configured))
   let splices = if isJust declared then declared else foundSpliceDepends libraries links packageName component
   pure . Json.object $
     [ ("name", Json.string (renderLockComponentName (lockComponentName component)))
@@ -354,6 +359,7 @@ loweredComponent plan linksOf libraries configured packageName component = do
       ++ optionalStringArray "frameworks" (frameworks buildInfo')
       ++ optionalStringArray "extraFrameworkDirs" (extraFrameworkDirs buildInfo')
       ++ [("generated", Json.array generated) | not (null generated)]
+      ++ maybe [] (\fields -> [("foreignLibrary", fields)]) foreignLibrary
       -- Splices may read the files a package ships, so only they depend on them.
       ++ (if lockComponentNeedsFullDb component then optionalStringArray "extraFiles" shippedFiles else [])
       ++ optionalStringArray "holes" (linkHoles links)
@@ -361,6 +367,7 @@ loweredComponent plan linksOf libraries configured packageName component = do
       ++ [("instantiations", Json.array (map instantiationJson (linkInstantiations links))) | not (null (linkInstantiations links))]
   where
     buildInfo' = lockComponentBuildInfo component
+    isThis flib = "flib:" ++ prettyShow (foreignLibName flib) == renderLockComponentName (lockComponentName component)
     generated =
       [Json.object [("module", Json.string name), ("source", Json.string source)] | (name, source) <- lockComponentGenerated component]
         ++ [ Json.object $
@@ -374,6 +381,17 @@ loweredComponent plan linksOf libraries configured packageName component = do
     inDataDir path = case dataDir configured of
       directory | directory `elem` ["", "."] -> path
       directory -> directory </> path
+
+-- | How to link a foreign library: with the Haskell libraries inside or not, and
+-- the version in its file name.
+foreignLibraryJson :: String -> Platform -> ForeignLib -> Either String Json
+foreignLibraryJson packageName (Platform _ os) flib = do
+  unless (foreignLibType flib == ForeignLibNativeShared) $
+    Left ("`" ++ packageName ++ ":flib:" ++ prettyShow (foreignLibName flib) ++ "` has a type other than `native-shared`, which Cabal does not build either")
+  pure . Json.object $
+    [ ("standalone", Json.bool (ForeignLibStandalone `elem` foreignLibOptions flib))
+    , ("version", Json.stringArray (map show (foreignLibVersion flib os)))
+    ]
 
 renameJson :: IncludeRename -> Json
 renameJson rename =

@@ -535,6 +535,15 @@ forAllSystems (
         exec "$nix_bin" build path:${self}#checks.${system}.bench-surface-parity --no-link -L "$@"
       '';
     };
+    benchMegacorp = pkgs.writeShellApplication {
+      name = "bench-megacorp";
+      runtimeInputs = [ pkgs.python3 ];
+      text = ''
+        ${useBenchmarkNix}
+        export PENANCE_BENCH_FLAKE=''${PENANCE_BENCH_FLAKE:-${benchmarkFlake}}
+        exec python3 ${benchmarkSource}/tests/bench/megacorp/bench.py "$@"
+      '';
+    };
     benchAll = pkgs.writeShellApplication {
       name = "bench";
       text = ''
@@ -552,6 +561,9 @@ forAllSystems (
         export PENANCE_BENCH_HACKAGE_PACKAGE=''${PENANCE_BENCH_HACKAGE_PACKAGE:-StateVar-${hackageStateVarVersion}}
         export PENANCE_DYNAMIC_PROBES_FLAKE=''${PENANCE_DYNAMIC_PROBES_FLAKE:-${benchmarkSource}}
 
+        megacorp_status=0
+        ${benchMegacorp}/bin/bench-megacorp || megacorp_status=$?
+
         ${self.packages.${system}.plannerBin}/bin/penance-bench \
           --system ${system} \
           --architecture-runner ${benchArchitecturePhases}/bin/bench-architecture-phases \
@@ -565,6 +577,7 @@ forAllSystems (
           --hackage-runner ${validateHackagePackage}/bin/validate-hackage-package \
           --stackage-runner ${benchStackagePackage}/bin/bench-stackage-package \
           "$@"
+        exit "$megacorp_status"
       '';
     };
   in
@@ -602,6 +615,10 @@ forAllSystems (
     bench-workflows = {
       type = "app";
       program = "${benchWorkflows}/bin/bench-workflows";
+    };
+    bench-megacorp = {
+      type = "app";
+      program = "${benchMegacorp}/bin/bench-megacorp";
     };
     bench-vs-haskell-nix = {
       type = "app";

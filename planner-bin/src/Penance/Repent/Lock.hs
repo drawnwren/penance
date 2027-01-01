@@ -135,6 +135,7 @@ externalUnitJson unit =
             )
           ]
             ++ relaxedBoundsField (externalUnitRelaxedBounds unit)
+            ++ [("patchedCabalSha256", Json.string hash) | externalUnitPatched unit, Just hash <- [externalUnitCabalSha256 unit]]
 
 externalUnitFlagHash :: ExternalUnit -> String
 externalUnitFlagHash unit =

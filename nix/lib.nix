@@ -218,6 +218,20 @@ let
     "ormolu"
   ];
 
+  # Nixpkgs' HLS propagates a bare GHC. In a shell it would come before the
+  # project's GHC on PATH, and hide the Hackage packages from HLS and the user.
+  withoutPropagatedGhc =
+    tool:
+    pkgs.runCommand tool.name
+      {
+        inherit (tool) pname version meta;
+        passthru.unwrapped = tool;
+      }
+      ''
+        mkdir "$out"
+        ln -s ${tool}/bin "$out/bin"
+      '';
+
   compilerToolsFor =
     compiler:
     let
@@ -226,7 +240,9 @@ let
     lib.genAttrs compilerToolNames (
       name:
       if builtins.hasAttr name compilerPackages then
-        builtins.getAttr name compilerPackages
+        (if name == "haskell-language-server" then withoutPropagatedGhc else lib.id) (
+          builtins.getAttr name compilerPackages
+        )
       else
         throw "penanceProject: compiler `${compiler}` does not provide developer tool `${name}`"
     );
@@ -927,6 +943,20 @@ let
       pkgs // hpkgs // namedDependencies // { inherit mkDerivation; }
     ) expression { };
 
+  # The names of the packages that an expression's libraries and programs use.
+  expressionDepends =
+    expression:
+    let
+      names = lib.callPackageWith (
+        builtins.mapAttrs (name: _optional: name) (builtins.functionArgs (import expression))
+        // {
+          inherit lib;
+          mkDerivation = arguments: arguments;
+        }
+      ) expression { };
+    in
+    (names.libraryHaskellDepends or [ ]) ++ (names.executableHaskellDepends or [ ]);
+
   # Compiled by the project's own compiler from two files, so only a change to
   # the rewrite itself rebuilds relaxed packages.
   boundRelaxerFor =
@@ -975,8 +1005,197 @@ let
       }
     '';
 
+  # `overrides` may change a package's `.cabal` file, and so its dependencies.
+  # `repent` solves with the changed file, and the lock records its hash.
+  # Copied after the steps of Nixpkgs, such as a Hackage revision, and before
+  # those of an override.
+  rememberCabalFile = name: ''
+    cp ${name}.cabal "$NIX_BUILD_TOP/penance-before.cabal"
+  '';
+
+  # Refuse a `.cabal` file that is not the one the lock was solved with.
+  checkCabalFile =
+    unit:
+    let
+      expected =
+        unit.patchedCabalSha256
+          or ''$(sha256sum < "$NIX_BUILD_TOP/penance-before.cabal" | cut -d ' ' -f 1)'';
+    in
+    ''
+      if [ "$(sha256sum < ${unit.name}.cabal | cut -d ' ' -f 1)" != "${expected}" ]; then
+        echo "penance: \`overrides\` changed ${unit.name}.cabal since the last solve; run \`repent\`" >&2
+        exit 1
+      fi
+    '';
+
+  # What `repent` needs to solve with the project's overrides: each changed
+  # `.cabal` file, without building any dependency. Reads the lock as it is, so
+  # that a stale one can be solved again.
+  patchedPackagesFor =
+    hpkgs: hackageNix: rawLock: overrides:
+    let
+      changesSource = definition: definition ? src || builtins.isFunction (definition.package or null);
+      entryFor =
+        name: definition:
+        let
+          units = builtins.filter (unit: unit.source == "hackage" && unit.name == name) (
+            if rawLock == null then [ ] else rawLock.externalUnits
+          );
+          versions = lib.unique (map (unit: unit.version) units);
+          version =
+            definition.version or (
+              if builtins.length versions == 1 then
+                builtins.head versions
+              else
+                throw "penanceProject: `overrides.${name}` needs a `version`, because the lock has ${
+                  if versions == [ ] then "no such package" else lib.concatStringsSep " and " versions
+                }"
+            );
+          unit = lib.findFirst (candidate: candidate.version == version) null units;
+          source =
+            definition.src or (
+              if unit == null then
+                throw "penanceProject: `overrides.${name}` needs a `src`, because the lock does not have version ${version}"
+              else
+                pkgs.fetchurl {
+                  inherit (unit.sdist) url;
+                  hash = unit.sdist.sha256;
+                }
+            );
+          sdistSha256 =
+            if unit != null then
+              unit.sdist.sha256
+            else if (source.outputHashMode or null) == "flat" then
+              builtins.convertHash (
+                {
+                  hash = source.outputHash;
+                  toHashFormat = "sri";
+                }
+                //
+                  lib.optionalAttrs
+                    (
+                      !(builtins.elem (source.outputHashAlgo or null) [
+                        null
+                        ""
+                      ])
+                    )
+                    {
+                      hashAlgo = source.outputHashAlgo;
+                    }
+              )
+            else
+              throw "penanceProject: `overrides.${name}.src` must fetch the archive from Hackage until the lock has version ${version}";
+          withoutDependencies =
+            previous:
+            builtins.mapAttrs (field: value: if lib.hasSuffix "Depends" field then [ ] else value) previous
+            // {
+              inherit version;
+              src = source;
+              doCheck = false;
+              doHaddock = false;
+              prePatch = (previous.prePatch or "") + "\n" + rememberCabalFile name;
+            }
+            // lib.optionalAttrs (definition ? src || unit == null) {
+              revision = null;
+              editedCabalFile = null;
+            };
+          base =
+            if unit != null && hackageNix != null then
+              callHackageExpression hpkgs { } (hackageNix + "/${unit.nixExpression}")
+            else
+              lib.callPackageWith hpkgs (
+                { mkDerivation }:
+                mkDerivation {
+                  pname = name;
+                  inherit version;
+                  src = source;
+                  license = lib.licenses.bsd3;
+                }
+              ) { };
+          previous = pkgs.haskell.lib.overrideCabal base withoutDependencies;
+          changed =
+            if builtins.isFunction (definition.package or null) then
+              definition.package {
+                inherit hpkgs pkgs previous;
+                namedDependencies = { };
+                unit = if unit == null then { inherit name version; } else unit;
+              }
+            else
+              previous;
+          cabalFile = changed.overrideAttrs (old: {
+            name = "penance-patched-cabal-${name}-${version}";
+            outputs = [ "out" ];
+            buildInputs = [ ];
+            propagatedBuildInputs = [ ];
+            phases = [
+              "unpackPhase"
+              "patchPhase"
+              "installPhase"
+            ];
+            # An override's own commands may not end in a newline.
+            postPatch =
+              (old.postPatch or "")
+              + "\n"
+              + ''
+                mkdir "$NIX_BUILD_TOP/penance-cabal"
+                cp ${name}.cabal "$NIX_BUILD_TOP/penance-cabal/patched"
+              '';
+            installPhase = ''
+              mkdir "$out"
+              cp "$NIX_BUILD_TOP/penance-cabal/patched" "$out/patched.cabal"
+              cp "$NIX_BUILD_TOP/penance-before.cabal" "$out/before.cabal"
+            '';
+            __contentAddressed = true;
+          });
+        in
+        {
+          inherit
+            name
+            version
+            sdistSha256
+            cabalFile
+            ;
+          newSource = definition ? src;
+        };
+      entries = lib.mapAttrsToList entryFor (lib.filterAttrs (_name: changesSource) overrides);
+    in
+    pkgs.runCommand "penance-patched-packages"
+      {
+        __contentAddressed = true;
+        nativeBuildInputs = [ pkgs.jq ];
+      }
+      ''
+        mkdir -p "$out/cabal" "$out/repository" work
+        add() {
+          name="$1" version="$2" sdist="$3" files="$4" state=same
+          if [ "$5" = 1 ] || ! cmp -s "$files/before.cabal" "$files/patched.cabal"; then
+            state=changed
+            install -m 644 "$files/patched.cabal" "$out/cabal/$name-$version.cabal"
+            install -D -m 644 "$files/patched.cabal" "work/$name-$version/$name.cabal"
+            tar --format=ustar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=644 \
+              -C work -cf - "$name-$version/$name.cabal" | gzip -n > "$out/repository/$name-$version.tar.gz"
+          fi
+          jq -n --arg name "$name" --arg version "$version" --arg sdistSha256 "$sdist" --arg cabalFile "$state" \
+            '$ARGS.named' >> entries
+        }
+        touch entries
+        ${lib.concatMapStrings (
+          entry:
+          "add ${
+            lib.escapeShellArgs [
+              entry.name
+              entry.version
+              entry.sdistSha256
+              "${entry.cabalFile}"
+              (if entry.newSource then "1" else "0")
+            ]
+          }\n"
+        ) entries}
+        jq -s . entries > "$out/patched.json"
+      '';
+
   externalContextFor =
-    hpkgs: packageSet: hackageNix: lock:
+    hpkgs: packageDefinitions: hackageNix: lock:
     let
       unitsById = externalUnitsById lock;
       closureIdsById = builtins.mapAttrs (
@@ -991,7 +1210,7 @@ let
               or (throw "penanceProject: compiler package set has no GHC boot package `${unit.name}`")
           else
             let
-              packageDefinition = if packageSet == null then { } else packageSet.${unit.name} or { };
+              packageDefinition = packageDefinitions.${unit.name} or { };
               dependencyIds = (unit.depends or [ ]) ++ (unit.exeDepends or [ ]);
               dependencyUnits = map (dependencyId: unitsById.${dependencyId}) dependencyIds;
               # cabal2nix functions consume package-named arguments, while the
@@ -1010,6 +1229,38 @@ let
                 hash = unit.sdist.sha256;
               };
               packageSource = packageDefinition.src or lockedSdist;
+              packageOverride = packageDefinition.package or null;
+              # The project's own override keeps the package's build.
+              changesSource =
+                packageDefinition.fromProject or false
+                && (packageDefinition ? src || builtins.isFunction packageOverride);
+              siblingUnits = builtins.filter (
+                other: other.source == "hackage" && other.name == unit.name && other.version == unit.version
+              ) (builtins.attrValues unitsById);
+              # The solver leaves out sublibraries and programs that nothing uses,
+              # such as the benchmarks of `vector`. Building them would bring in packages that
+              # are not locked, and with those a second build of some that are.
+              onlyMainLibrary =
+                builtins.all (other: other.component or null == "lib") siblingUnits
+                && !(packageDefinition ? src)
+                && builtins.any (name: !(namedDependencies ? ${name})) (expressionDepends expression);
+              # Nixpkgs builds a package's components together. The lock knows the
+              # dependencies of a changed `.cabal` file, the expression does not.
+              solvedDependencies =
+                let
+                  isSibling =
+                    other: other.name == unit.name && other.version == unit.version && other.source == "hackage";
+                  siblings = builtins.filter isSibling (map (id: unitsById.${id}) closureIdsById.${unitId});
+                  idsOf =
+                    field:
+                    builtins.filter (id: !isSibling unitsById.${id}) (
+                      lib.unique (lib.concatMap (sibling: sibling.${field} or [ ]) siblings)
+                    );
+                in
+                {
+                  libraries = map (id: self.${id}) (idsOf "depends");
+                  tools = map (id: self.${id}) (idsOf "exeDepends");
+                };
               expressionPackage =
                 if expression != null && builtins.pathExists expression then
                   callHackageExpression hpkgs namedDependencies expression
@@ -1022,13 +1273,28 @@ let
                     {
                       src = packageSource;
                     }
-                    // lib.optionalAttrs (unit ? relaxedBounds) {
+                    // lib.optionalAttrs onlyMainLibrary {
+                      configureFlags = (previous.configureFlags or [ ]) ++ [ "lib:${unit.name}" ];
+                      libraryHaskellDepends = solvedDependencies.libraries;
+                      executableHaskellDepends = [ ];
+                    }
+                    // lib.optionalAttrs changesSource {
+                      prePatch = (previous.prePatch or "") + "\n" + rememberCabalFile unit.name;
+                    }
+                    // lib.optionalAttrs (changesSource && packageDefinition ? src) {
+                      revision = null;
+                      editedCabalFile = null;
+                    }
+                    // lib.optionalAttrs (changesSource && unit ? patchedCabalSha256) {
+                      libraryHaskellDepends = solvedDependencies.libraries;
+                      libraryToolDepends = lib.unique ((previous.libraryToolDepends or [ ]) ++ solvedDependencies.tools);
+                    }
+                    // lib.optionalAttrs (unit ? relaxedBounds && !changesSource) {
                       postPatch = (previous.postPatch or "") + relaxBoundsCommand lock.compiler unit;
                     }
                   )
                 )
               );
-              packageOverride = packageDefinition.package or null;
               componentOverride = packageDefinition.components.library or null;
               package =
                 if packageOverride != null then
@@ -1049,9 +1315,32 @@ let
                 else
                   defaultPackage;
             in
-            package.overrideAttrs (_previous: {
-              __contentAddressed = true;
-            })
+            lib.throwIf
+              (
+                packageDefinition.fromProject or false
+                && (
+                  packageDefinition.version or unit.version != unit.version
+                  || (packageDefinition ? src && !(unit ? patchedCabalSha256))
+                )
+              )
+              "penanceProject: `overrides.${unit.name}` changed since the last solve; run `repent`"
+              lib.throwIf
+              (unit ? patchedCabalSha256 && !changesSource)
+              "penanceProject: the lock was solved with an override of `${unit.name}` that is gone; run `repent`"
+              package.overrideAttrs
+              (
+                previous:
+                {
+                  __contentAddressed = true;
+                }
+                // lib.optionalAttrs changesSource {
+                  postPatch =
+                    (previous.postPatch or "")
+                    + "\n"
+                    + checkCabalFile unit
+                    + lib.optionalString (unit ? relaxedBounds) (relaxBoundsCommand lock.compiler unit);
+                }
+              )
         ) unitsById
       );
       slices = builtins.mapAttrs (
@@ -1193,6 +1482,7 @@ let
           penanceProjection = projection;
         };
       }
+      // solver.patched
       // lib.optionalAttrs (packageSet != null) {
         PENANCE_PACKAGE_SET = toString packageSet.__penance.source;
       }
@@ -1214,6 +1504,36 @@ let
             package;
       }) (lock.packages or [ ])
     );
+
+  # A foreign library contains the Haskell code it uses if it is `standalone`, and
+  # else loads the shared Haskell libraries, as Cabal does.
+  linksDynamically =
+    component: component.kind == "foreign-library" && !component.foreignLibrary.standalone;
+
+  # The file, its `soname`, and the name that `-l` finds, as Cabal has them.
+  foreignLibraryNames =
+    component:
+    let
+      name = "lib${lib.removePrefix "flib:" component.name}";
+      inherit (component.foreignLibrary) version;
+      versioned =
+        numbers:
+        if pkgs.stdenv.hostPlatform.isDarwin then
+          "${lib.concatStringsSep "." ([ name ] ++ numbers)}.dylib"
+        else
+          lib.concatStringsSep "." (
+            [
+              name
+              "so"
+            ]
+            ++ numbers
+          );
+    in
+    {
+      file = versioned version;
+      soname = versioned (lib.take 1 version);
+      link = versioned [ ];
+    };
 
   componentBinName =
     component:
@@ -1556,7 +1876,7 @@ let
           names = componentDependencyNames component;
         in
         # Cabal compiles the package for its setup script, with `-dynamic-too`.
-        if pkg ? setup then
+        if pkg ? setup || linksDynamically component then
           localPackages names
         else if !(componentNeedsFullDb component) then
           [ ]
@@ -1783,7 +2103,12 @@ let
             setup
             ;
         };
-      mainPath = modulePath component.main;
+      isForeignLibrary = component.kind == "foreign-library";
+      # What GHC compiles, with everything these import.
+      rootPaths = map modulePath (if isForeignLibrary then component.modules else [ component.main ]);
+      dynamicObjects =
+        if isForeignLibrary then linksDynamically component else pkgs.stdenv.hostPlatform.isDarwin;
+      names = foreignLibraryNames component;
       binName = componentBinName component;
       projectedSource = componentSourceProjection srcPath pkg component;
       compileLocalDbAttr = if componentNeedsFullDb component then "dbFull" else "dbIface";
@@ -1807,8 +2132,12 @@ let
         ++ componentCabalGhcOptions component
         ++ setupFlags "ghc"
         ++ ghcOptions
+        ++ lib.optionals isForeignLibrary [
+          "-fPIC"
+          "-fexternal-dynamic-refs"
+        ]
         ++ (
-          if pkgs.stdenv.hostPlatform.isDarwin then
+          if dynamicObjects then
             [ "-dynamic-too" ]
           else
             lib.optional (
@@ -1836,16 +2165,38 @@ let
         ++ stdDevGhcOptions
         ++ componentCabalGhcOptions component
         ++ ghcOptions
-        ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "-dynamic" ];
+        ++ lib.optional dynamicObjects "-dynamic"
+        ++ lib.optionals isForeignLibrary (
+          [
+            "-shared"
+            "-no-hs-main"
+            "-flink-rts"
+          ]
+          ++ (
+            if pkgs.stdenv.hostPlatform.isDarwin then
+              [
+                "-dylib-install-name"
+                "@rpath/${names.soname}"
+              ]
+            else
+              [ "-optl-Wl,-soname,${names.soname}" ]
+              # Only the RTS uses this symbol of `ghc-internal`, which comes earlier in
+              # the link. GNU ld would leave it undefined, and the library unusable.
+              ++ lib.optional (!dynamicObjects) "-optl-Wl,-u,init_ghc_hs_iface"
+          )
+        );
       cSources = component.cSources or [ ];
       cCompileFlags =
         componentCCompileFlags component
         ++ map (input: "-optc-I${lib.getDev input}/include") buildInputs
+        # The `_stub.h` files of `foreign export`.
+        ++ [ "-optc-I../build" ]
         ++ setupFlags "cc";
-      objectSuffix = if pkgs.stdenv.hostPlatform.isDarwin then "*.dyn_o" else "*.o";
+      objectSuffix = if dynamicObjects then "*.dyn_o" else "*.o";
       packageName = "penance-${sanitizeName pkg.name}-${sanitizeName component.name}";
       runtimeWrapperArgs = runtimeWrapperArgsFor dependencyOptions;
       runtimeWrapperArgsShell = lib.concatMapStringsSep " " lib.escapeShellArg runtimeWrapperArgs;
+      wrapped = runtimeWrapperArgs != [ ] && !isForeignLibrary;
       runField =
         if component.kind == "test-suite" then
           "test"
@@ -1856,7 +2207,8 @@ let
       # A lone Main is as quick to compile as to check. It also compiles in the
       # link derivation: that spares the binary cache lookups of another build, but
       # Main is compiled again when only the code of a library changed.
-      onlyMain = lib.all (module: module == component.main) (component.modules or [ ]);
+      onlyMain =
+        !isForeignLibrary && lib.all (module: module == component.main) (component.modules or [ ]);
       seed = seedObjectsFor {
         inherit
           hpkgs
@@ -1901,25 +2253,33 @@ let
                 export DYLD_LIBRARY_PATH="$dynamic_library_path''${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
                 export LD_LIBRARY_PATH="$dynamic_library_path''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-                main_source=""
-                while IFS= read -r source_dir; do
-                  candidate="$source_dir/${mainPath}"
-                  if [ -f "$candidate" ]; then
-                    main_source="$candidate"
-                    break
-                  fi
-                done <<'SOURCE_DIRS'
+                root_sources=()
+                for root in ${lib.escapeShellArgs rootPaths}; do
+                  found=""
+                  while IFS= read -r source_dir; do
+                    for candidate in "$source_dir/$root" "$source_dir/''${root%.hs}.lhs"; do
+                      if [ -f "$candidate" ]; then
+                        found="$candidate"
+                        break 2
+                      fi
+                    done
+                  done <<'SOURCE_DIRS'
         ${heredocLines sourceDirs}
         SOURCE_DIRS
-                test -n "$main_source"
+                  if [ -z "$found" ]; then
+                    echo "penanceProject: no source found for $root" >&2
+                    exit 1
+                  fi
+                  root_sources+=("$found")
+                done
 
                 ${
                   lib.optionalString (seed.script != "") ''
-                    ghc -M -dep-suffix "" -dep-makefile ../modules.mk "''${common_flags[@]}" "$main_source"
+                    ghc -M -dep-suffix "" -dep-makefile ../modules.mk "''${common_flags[@]}" "''${root_sources[@]}"
                     sed -n 's#^\.\./build/\(.*\)\.o : .*#\1#p' ../modules.mk | sort -u > ../modules
                     ${seed.script}
                   ''
-                }${explainSplices component ''ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "$main_source"''}
+                }${explainSplices component ''ghc --make -no-link ${parallelMakeFlags} "''${common_flags[@]}" "''${root_sources[@]}"''}
 
                 (cd ../build && find . \( -name '*.o' -o -name '*.dyn_o' -o -name '*.hi' -o -name '*.dyn_hi' \) -type f | sort | while IFS= read -r artifact; do
                   mkdir -p "$out/build/$(dirname "$artifact")"
@@ -1992,13 +2352,13 @@ let
                 hpkgs.ghc
               ]
               ++ nativeBuildInputs
-              ++ lib.optional (runtimeWrapperArgs != [ ]) pkgs.makeWrapper;
+              ++ lib.optional wrapped pkgs.makeWrapper;
               inherit buildInputs;
             }
             // contentAddressedAttrs
           )
           ''
-                    mkdir -p "$out/bin"
+                    mkdir -p "$out/${if isForeignLibrary then "lib" else "bin"}"
 
                     # GHC records these paths in the program, which would then keep the
                     # objects in its closure and depend on how they were built.
@@ -2030,11 +2390,18 @@ let
             ${linkFlagValues.packageFlagsShell}
                     link_flags+=("''${package_flags[@]}")
 
-                    ghc "''${link_flags[@]}" "''${object_args[@]}" -o "$out/bin/${binName}"
-            ${lib.optionalString (runtimeWrapperArgs != [ ]) ''
+                    ghc "''${link_flags[@]}" "''${object_args[@]}" -o "$out/${
+                      if isForeignLibrary then "lib/${names.file}" else "bin/${binName}"
+                    }"
+            ${lib.optionalString isForeignLibrary ''
+              for link in ${names.soname} ${names.link}; do
+                test -e "$out/lib/$link" || ln -s ${names.file} "$out/lib/$link"
+              done
+            ''}
+            ${lib.optionalString wrapped ''
               wrapProgram "$out/bin/${binName}" ${runtimeWrapperArgsShell}
             ''}
-            ${lib.optionalString runExecutables ''
+            ${lib.optionalString (runExecutables && !isForeignLibrary) ''
               "$out/bin/${binName}" > "$out/${runField}.txt"
             ''}
 
@@ -2100,7 +2467,12 @@ let
         dynamic = dynamicLibraries ? ${pkg.name};
       }
     else if
-      component.kind == "executable" || component.kind == "test-suite" || component.kind == "benchmark"
+      builtins.elem component.kind [
+        "executable"
+        "foreign-library"
+        "test-suite"
+        "benchmark"
+      ]
     then
       buildLocalProgram args
     else
@@ -2156,7 +2528,7 @@ let
     '';
 
   lockContextFor =
-    compilerPackages: packageSet: hackageNix: lock:
+    compilerPackages: packageDefinitions: hackageNix: lock:
     let
       hpkgs =
         if compilerPackages != null then
@@ -2164,7 +2536,7 @@ let
           builtins.seq (compilerAttrFor lock.compiler) compilerPackages
         else
           compilerPackagesFor lock.compiler;
-      externalContext = externalContextFor hpkgs packageSet hackageNix lock;
+      externalContext = externalContextFor hpkgs packageDefinitions hackageNix lock;
     in
     {
       inherit hpkgs externalContext;
@@ -2295,6 +2667,9 @@ rec {
       runExecutables ? false,
       includeRepent ? false,
       lockOverride ? null,
+      # Changes to Hackage packages by name, as in `packageSet`: `src`,
+      # `package`, or `components.library`.
+      overrides ? { },
       # Haskell package set to compile with instead of the one the lock names,
       # for example a cross compiler of the same version. Its `ghc` must provide
       # unprefixed `ghc` and `ghc-pkg` commands.
@@ -2368,8 +2743,59 @@ rec {
             packageSet.__penance.hackageNix
         else
           hackageNix;
+      # These read the lock as text, not as a valid lock of this project, so that
+      # `repent` runs when the lock is stale.
+      rawLock =
+        if !hasLock then
+          null
+        else if lockOverride != null then
+          lockOverride
+        else
+          builtins.fromJSON (builtins.readFile lockPath);
+      solverPackages = compilerPackagesFor (if compiler != null then compiler else rawLock.compiler);
+      solverEnvironment = {
+        PENANCE_COMPILER = if compiler != null then compiler else rawLock.compiler;
+        PENANCE_GHC_PKG = "${solverPackages.ghc}/bin/ghc-pkg";
+        PENANCE_INDEX_STATE = if index-state != null then index-state else rawLock.indexState;
+      }
+      // patchedEnvironment
+      // lib.optionalAttrs (packageSet != null) {
+        PENANCE_PACKAGE_SET = toString packageSet.__penance.source;
+      };
+      patchedEnvironment = lib.optionalAttrs (packageSet == null && overrides != { }) {
+        PENANCE_PATCHED = "${patchedPackagesFor solverPackages hackageNix rawLock overrides}";
+      };
+      solve = pkgs.writeShellApplication {
+        name = "repent";
+        runtimeInputs = [ repent ] ++ nativeBuildInputs;
+        runtimeEnv = solverEnvironment;
+        text = ''
+          exec repent "$@"
+        '';
+      };
+      # The package set's overrides, and then the project's.
+      packageDefinitions =
+        let
+          locked = map (unit: unit.name) (
+            builtins.filter (unit: unit.source == "hackage") (lock.externalUnits or [ ])
+          );
+          unknown = lib.subtractLists locked (builtins.attrNames overrides);
+          fromSet = if packageSet == null then { } else packageSet;
+        in
+        lib.throwIf (unknown != [ ])
+          "penanceProject: `overrides` names packages that the lock does not have: ${lib.concatStringsSep ", " unknown}. For a new dependency, give its `version` and `src`, then run `repent`"
+          (
+            fromSet
+            // builtins.mapAttrs (
+              name: value:
+              (fromSet.${name} or { }) // value // lib.optionalAttrs (packageSet == null) { fromProject = true; }
+            ) overrides
+          );
       lockContext =
-        if hasLock then lockContextFor compilerPackages packageSet effectiveHackageNix lock else null;
+        if hasLock then
+          lockContextFor compilerPackages packageDefinitions effectiveHackageNix lock
+        else
+          null;
       dependencyOptions = {
         inherit
           buildInputs
@@ -2381,6 +2807,7 @@ rec {
       solver = {
         compiler = projectCompiler;
         indexState = projectIndexState;
+        patched = patchedEnvironment;
       };
       lockBuild =
         if useLockComponents || useLockModules then
@@ -2480,6 +2907,7 @@ rec {
                 PENANCE_GHC_PKG = "${hpkgs.ghc}/bin/ghc-pkg";
                 PENANCE_INDEX_STATE = projectIndexState;
               }
+              // patchedEnvironment
               // lib.optionalAttrs (packageSet != null) {
                 PENANCE_PACKAGE_SET = toString packageSet.__penance.source;
               }
@@ -2489,7 +2917,13 @@ rec {
           }
         else
           { };
-      apps = { };
+      apps = lib.optionalAttrs (includeRepent && repent != null) {
+        repent = {
+          type = "app";
+          program = "${solve}/bin/repent";
+          meta.description = "Solve the project's dependencies again";
+        };
+      };
       surface =
         if useLockComponents then
           lockBuild.surface

@@ -32,6 +32,7 @@ newtype IndexState = IndexState {renderIndexState :: String}
 
 data ComponentKind
   = LibraryKind
+  | ForeignLibraryKind
   | ExecutableKind
   | TestSuiteKind
   | BenchmarkKind
@@ -41,6 +42,7 @@ parseComponentKind :: String -> Either String ComponentKind
 parseComponentKind value =
   case value of
     "library" -> Right LibraryKind
+    "foreign-library" -> Right ForeignLibraryKind
     "executable" -> Right ExecutableKind
     "test-suite" -> Right TestSuiteKind
     "benchmark" -> Right BenchmarkKind
@@ -50,6 +52,7 @@ renderComponentKind :: ComponentKind -> String
 renderComponentKind kind =
   case kind of
     LibraryKind -> "library"
+    ForeignLibraryKind -> "foreign-library"
     ExecutableKind -> "executable"
     TestSuiteKind -> "test-suite"
     BenchmarkKind -> "benchmark"

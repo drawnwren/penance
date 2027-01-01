@@ -216,7 +216,6 @@ Haskell files are below `planner-bin/src/` unless a path is given.
 | Missing | Consequence | Done when |
 |---|---|---|
 | `build-type: Hooks` and `Make` | Packages that use them do not build | A fixture with `SetupHooks.hs` matches Cabal's output |
-| Foreign libraries | `foreign-library` components do not build | A fixture builds and links one |
 | Module mode per component | A project cannot try it on one program | One lock builds a program in each mode side by side |
 | `iface`/`out` split for Hackage packages | A changed Hackage package rebuilds everything that uses it | A body-only patch to one cuts off local compiles |
 | Locks for several platforms | A project whose dependencies or modules differ by platform needs a lock for each (`lockFile`) | One lock holds units and flags per target |

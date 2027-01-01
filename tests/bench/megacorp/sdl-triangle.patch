@@ -1,0 +1,20 @@
+--- a/vulkan-examples/sdl-triangle/Main.hs
++++ b/vulkan-examples/sdl-triangle/Main.hs
+@@ -374,7 +374,7 @@
+   submitDebugUtilsMessageEXT inst
+                              DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+                              DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
+-                             zero { message = "Debug Message Test" }
++                             zero { message = Just "Debug Message Test" }
+   surface <- withSDLWindowSurface inst window
+   (dev, graphicsQueue, graphicsQueueFamilyIndex, presentQueue, swapchainFormat, swapchainExtent, swapchain) <-
+     createGraphicalDevice inst surface
+@@ -704,7 +704,7 @@
+ partitionOptReq type' available optional required = do
+   let (optHave, optMissing) = partition (`elem` available) optional
+       (reqHave, reqMissing) = partition (`elem` available) required
+-      tShow                 = T.pack . show
++      tShow                 = T.pack . Prelude.show
+   for_ optMissing
+     $ \n -> sayErr $ "Missing optional " <> type' <> ": " <> tShow n
+   case reqMissing of

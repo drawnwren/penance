@@ -44,6 +44,27 @@ Record results that are meant to be quoted under `docs/benchmarks/`, with the ma
 they came from, and remove the run they replace. `.github/workflows/bench.yml` runs
 the suite by hand on a self-hosted runner labelled `penance-bench`.
 
+## megacorp
+
+[megacorp](https://github.com/TravisWhitaker/megacorp) is Travis Whitaker's example of a
+company's haskell.nix setup. It was not written with Penance in mind: a Stackage
+snapshot, a relocatable GHC, `standalone` foreign libraries, FFTW and Vulkan.
+
+```sh
+nix run .#bench-megacorp
+nix run .#bench-megacorp -- --scenarios body-leaf --repeat 1
+nix run .#bench-megacorp -- --equal-work
+```
+
+`tests/bench/megacorp` changes only megacorp's GHC, to 9.12.3. For Penance it adds a
+`cabal.project`, a lock, and the fixes that the newer GHC and Nixpkgs need: relaxed bounds,
+an override of `sdl2`, and a patch of two lines to a Vulkan example. The first run builds
+haskell.nix's GHC and the Vulkan bindings, which takes long.
+
+In the [latest recorded run](benchmarks/2026-12-29-megacorp-x86_64-linux-ghc-9.12.3.md),
+Penance took between a third and a bit over half of haskell.nix's time, and about half
+where both do the same work.
+
 ## All suites
 
 `nix run .#bench` runs everything below and ends with one summary. Results go to
@@ -52,6 +73,7 @@ the suite by hand on a self-hosted runner labelled `penance-bench`.
 | App | What it shows |
 |---|---|
 | `bench-workflows` | Speed of developer actions; see above |
+| `bench-megacorp` | Speed on someone else's haskell.nix project; see above |
 | `bench-architecture-phases` | Equivalent targets build with Penance and haskell.nix |
 | `bench-haskell-nix-baseline` | The same, for each haskell.nix feature in scope |
 | `bench-architecture-functionality` | Required features, including those that are missing |
@@ -62,7 +84,7 @@ the suite by hand on a self-hosted runner labelled `penance-bench`.
 | `validate-hackage-package` | Surface parity for any Hackage package |
 | `bench-stackage-package` | Dependency closure of a package in a Stackage snapshot |
 
-All suites but the first are there for correctness. Their times are recorded, but a
+All suites but the first two are there for correctness. Their times are recorded, but a
 target that is already in the store is marked `(cached)`, and none has a speed gate.
 
 `nix run .#bench` takes `--stackage-dry-run`, and reads

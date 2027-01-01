@@ -37,6 +37,8 @@ data ExternalUnit = ExternalUnit
   , externalUnitInstantiatedWith :: [(String, UnitId)]
   , -- | Hash of the .cabal revision the solver read.
     externalUnitCabalSha256 :: Maybe String
+  , -- | Whether that file came from the project's patches, not from Hackage.
+    externalUnitPatched :: Bool
   , externalUnitRelaxedBounds :: [RelaxedBound]
   }
   deriving (Eq, Show)

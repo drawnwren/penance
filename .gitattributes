@@ -1,0 +1,4 @@
+# Written by `repent`. GitHub collapses these in diffs and leaves them out of the
+# language statistics. Only for tests: a project's own should be reviewed.
+tests/**/penance-hackage/*.nix linguist-generated=true
+tests/**/penance*.lock linguist-generated=true

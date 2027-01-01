@@ -1,0 +1,5 @@
+packages: .
+
+-- `records-sop.patch` widens the bound on deepseq and adds a dependency on
+-- StateVar. It leaves this bound alone.
+allow-newer: records-sop:ghc-prim

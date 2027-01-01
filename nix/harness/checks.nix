@@ -214,6 +214,11 @@ forAllSystems (
       penanceLib = self.lib.${system};
       inherit (self.packages.${system}) repent;
     };
+    patched-dependency = import ./patched-dependency.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+    };
     incremental = import ./incremental.nix {
       inherit pkgs;
       penanceLib = self.lib.${system};
@@ -227,6 +232,10 @@ forAllSystems (
     features-9_14 = self.packages.${system}.penanceGhc914;
     custom-setup = self.packages.${system}.penanceCustomSetup;
     generated-modules = self.packages.${system}.penanceGeneratedModules;
+    foreign-library = import ./foreign-library.nix {
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+    };
     hie = import ./hie.nix {
       inherit (pkgs) lib;
       inherit pkgs;

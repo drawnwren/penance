@@ -30,6 +30,7 @@ import Distribution.System (ClassificationStrictness (Compat), Platform (..), cl
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Version (Version)
 import Penance.Json (Json (..), parseJson)
+import Penance.Repent.Patched (PatchedPackages, checkPatchedPackages, patchedConstraints, withPatchedRepository)
 import Penance.ResolvedPlan
 import Penance.Json.Decode (asObject, asString)
 import Penance.Types (CompilerId, IndexState, renderCompilerId, renderIndexState)
@@ -54,10 +55,14 @@ data CabalPlanRequest = CabalPlanRequest
   , planIndexState :: IndexState
   , planConstraints :: [String]
   , planInput :: Maybe FilePath
+  , planPatched :: PatchedPackages
   }
   deriving (Eq, Show)
 
-newtype RepositoryUri = RepositoryUri {renderRepositoryUri :: String}
+data Repository
+  = RemoteRepository String
+  | -- | Of @.cabal@ files that the project's Nix overrides change.
+    PatchedRepository
   deriving (Eq, Ord, Show)
 
 newtype HexSha256 = HexSha256 {renderHexSha256 :: String}
@@ -65,7 +70,7 @@ newtype HexSha256 = HexSha256 {renderHexSha256 :: String}
 
 data PlanUnitOrigin
   = LocalPlanUnit
-  | HackagePlanUnit String RepositoryUri HexSha256 (Maybe String)
+  | HackagePlanUnit String Repository HexSha256 (Maybe String)
   | PreExistingPlanUnit
   deriving (Eq, Show)
 
@@ -96,7 +101,7 @@ resolvePlan request = do
     case planInput request of
       Just path -> readStrictFile path
       Nothing -> generatePlanJson request
-  pure (decodeResolvedPlan (planCompiler request) contents)
+  pure (decodeResolvedPlan (planCompiler request) contents >>= checkPatchedPackages (planPatched request))
 
 decodeResolvedPlan :: CompilerId -> String -> Either String ResolvedPlan
 decodeResolvedPlan compiler contents = do
@@ -107,23 +112,25 @@ generatePlanJson :: CabalPlanRequest -> IO String
 generatePlanJson request =
   withTemporaryDirectory "repent-plan" $ \temporary -> do
     project <- canonicalizePath (planProject request)
+    repositoryOptions <- withPatchedRepository (planPatched request) temporary
     let buildDirectory = temporary </> "dist-newstyle"
         planPath = buildDirectory </> "cache" </> "plan.json"
         ghc = takeDirectory (planGhcPkg request) </> "ghc"
         args =
-          [ "build"
-          , "all"
-          , "--dry-run"
-          , "--offline"
-          , "--enable-tests"
-          , "--enable-benchmarks"
-          , "--project-dir=" ++ project
-          , "--builddir=" ++ buildDirectory
-          , "--index-state=" ++ renderIndexState (planIndexState request)
-          , "--with-compiler=" ++ ghc
-          , "--with-hc-pkg=" ++ planGhcPkg request
-          ]
-            ++ map ("--constraint=" ++) (planConstraints request)
+          repositoryOptions
+            ++ [ "build"
+               , "all"
+               , "--dry-run"
+               , "--offline"
+               , "--enable-tests"
+               , "--enable-benchmarks"
+               , "--project-dir=" ++ project
+               , "--builddir=" ++ buildDirectory
+               , "--index-state=" ++ renderIndexState (planIndexState request)
+               , "--with-compiler=" ++ ghc
+               , "--with-hc-pkg=" ++ planGhcPkg request
+               ]
+            ++ map ("--constraint=" ++) (planConstraints request ++ patchedConstraints (planPatched request))
     (status, stdout, stderr) <- readProcessWithExitCode (planCabal request) args ""
     case status of
       ExitSuccess -> readStrictFile planPath
@@ -227,10 +234,14 @@ decodeRepositorySource style fields = do
     (sourceType == "repo-tar")
     ("unsupported external package source in plan.json: `" ++ sourceType ++ "`")
   repository <- objectField "repo" source
-  uri <- RepositoryUri <$> stringField "uri" repository
+  repositoryType <- stringField "type" repository
+  origin <-
+    if repositoryType == "local-repo-no-index"
+      then pure PatchedRepository
+      else RemoteRepository <$> stringField "uri" repository
   sha256 <- HexSha256 <$> stringField "pkg-src-sha256" fields
   cabalSha256 <- optionalStringField "pkg-cabal-sha256" fields
-  pure (HackagePlanUnit style uri sha256 cabalSha256)
+  pure (HackagePlanUnit style origin sha256 cabalSha256)
 
 externalPlanClosure :: Platform -> [PlanUnit] -> Either String ResolvedPlan
 externalPlanClosure platform units =
@@ -363,15 +374,21 @@ externalUnitFromPlan unit = do
           case unitOrigin unit of
             HackagePlanUnit _ _ _ cabalSha256 -> cabalSha256
             _ -> Nothing
+      , externalUnitPatched =
+          case unitOrigin unit of
+            HackagePlanUnit _ PatchedRepository _ _ -> True
+            _ -> False
       , externalUnitRelaxedBounds = []
       }
 
-hackageTarballUrl :: RepositoryUri -> PackageName -> Version -> Either String HackageUrl
+hackageTarballUrl :: Repository -> PackageName -> Version -> Either String HackageUrl
 hackageTarballUrl repository name version = do
-  let uri = renderRepositoryUri repository
-  unlessEither
-    ("hackage.haskell.org" `isInfixOf` uri)
-    ("penance.lock cannot represent non-Hackage repository `" ++ uri ++ "`")
+  case repository of
+    PatchedRepository -> pure ()
+    RemoteRepository uri ->
+      unlessEither
+        ("hackage.haskell.org" `isInfixOf` uri)
+        ("penance.lock cannot represent non-Hackage repository `" ++ uri ++ "`")
   let packageId = prettyShow name ++ "-" ++ prettyShow version
   pure . HackageUrl $
     "https://hackage.haskell.org/package/"

@@ -13,7 +13,6 @@ where
 import Control.Monad (forM, unless, when)
 import Data.List (nub)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust)
 import Distribution.Compiler (CompilerFlavor (GHC))
 import Distribution.PackageDescription
 import Distribution.Pretty (prettyShow)
@@ -25,6 +24,7 @@ import Penance.Json.Decode (asObject, optionalString, requiredString)
 import Penance.ProjectLowerer (LoadedProject (..))
 import Penance.ResolvedPlan (LocalComponentUnit (..), ResolvedPlan (..), renderUnitId)
 import Penance.Splices (SourceModule (..))
+import Penance.Types (ComponentKind (LibraryKind))
 import System.FilePath (isAbsolute, normalise, (</>))
 
 hieDirectory :: FilePath
@@ -123,7 +123,7 @@ hieFiles root project = do
         name = nameOf packageLock
         componentName = renderLockComponentName (lockComponentName component)
         label = "`" ++ name ++ ":" ++ componentName ++ "`"
-        libraryNames = [lockComponentName item | item <- lockComponents packageLock, not (isJust (lockComponentMain item))]
+        libraryNames = [lockComponentName item | item <- lockComponents packageLock, lockComponentKind item == LibraryKind]
         hasNativeCode =
           not (null (cSources info) && null (cxxSources info) && null (asmSources info) && null (cmmSources info))
             || not (null (extraLibs info) && null (pkgconfigDepends info))

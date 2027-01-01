@@ -1,0 +1,4104 @@
+{
+  "allowNewer": [
+    "autoapply:th-desugar",
+    "derive-storable-plugin:ghc",
+    "derive-storable-plugin:ghci",
+    "vector-fftw:base"
+  ],
+  "compiler": "ghc-9.12.3",
+  "externalUnits": [
+    {
+      "component": null,
+      "depends": [
+        "Cabal-syntax-3.14.2.0-74e9",
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "mtl-2.3.1-bbaa",
+        "parsec-3.1.18.0-04ce",
+        "pretty-1.1.3.6-8ecb",
+        "process-1.6.26.1-b639",
+        "time-1.14-838e",
+        "transformers-0.6.1.2-7ba4",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "Cabal",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "Cabal-3.14.2.0-8f4b",
+      "version": "3.14.2.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "mtl-2.3.1-bbaa",
+        "parsec-3.1.18.0-04ce",
+        "pretty-1.1.3.6-8ecb",
+        "text-2.1.3-7fb8",
+        "time-1.14-838e",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "Cabal-syntax",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "Cabal-syntax-3.14.2.0-74e9",
+      "version": "3.14.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "mtl-2.3.1-bbaa",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "transformers-0.6.1.2-7ba4",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+        "zlib-0.7.1.1-4eb04db5845d15a54e31f9605fa97db0a0478980b9b17a7a261e8c1fc2d6b2dd"
+      ],
+      "exeDepends": [],
+      "flagHash": "33d877d41cbf",
+      "flags": {
+        "mmap": false
+      },
+      "instantiatedWith": {},
+      "name": "JuicyPixels",
+      "nixExpression": "JuicyPixels-3.3.9-33d877d41cbf.nix",
+      "sdist": {
+        "sha256": "sha256-PkSsXT5oS2Xp769gypqQeobtyHnfz2P4buvHIeVChk0=",
+        "url": "https://hackage.haskell.org/package/JuicyPixels-3.3.9/JuicyPixels-3.3.9.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "JuicyPixels-3.3.9-92c9d6d9d2f096d320ac405d96f246f44ce1a506bc5ad20364d75e4119738b1e",
+      "version": "3.3.9"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "OneTuple",
+      "nixExpression": "OneTuple-0.4.2.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-xQQTJVHpyPWv5sjI1b8e0gj02piwy0r1lAC9m9g24D4=",
+        "url": "https://hackage.haskell.org/package/OneTuple-0.4.2.1/OneTuple-0.4.2.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "OneTuple-0.4.2.1-33970a8c70e2365c173125bb715538c6b95c51ed19a9864eb0e3f6adef5f7c5f",
+      "version": "0.4.2.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "splitmix-0.1.3.2-827afa6908d23cfa11ef2c25270524559fc795768e6d201a04b436e64bc775cf",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "5dc3fccf8bfc",
+      "flags": {
+        "old-random": false,
+        "templatehaskell": true
+      },
+      "instantiatedWith": {},
+      "name": "QuickCheck",
+      "nixExpression": "QuickCheck-2.15.0.1-5dc3fccf8bfc.nix",
+      "sdist": {
+        "sha256": "sha256-o7IhbduvSB28gkFLYSD4tybZads/C1HyCnpFQl7zbn8=",
+        "url": "https://hackage.haskell.org/package/QuickCheck-2.15.0.1/QuickCheck-2.15.0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "QuickCheck-2.15.0.1-0f16afe4440983f4220195f3d67d3a27d9461e94ce2a1afc2a54c5678ea6d348",
+      "version": "2.15.0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "stm-2.5.3.1-bcab",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "StateVar",
+      "nixExpression": "StateVar-1.2.2-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-Xks52jlWVqWYJ7AoBQiq/ccDNXmLUOXW/VJZYCYlGCU=",
+        "url": "https://hackage.haskell.org/package/StateVar-1.2.2/StateVar-1.2.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
+      "version": "1.2.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "system-cxx-std-lib-1.0",
+        "transformers-0.6.1.2-7ba4",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+        "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036"
+      ],
+      "exeDepends": [],
+      "flagHash": "d423a64a0366",
+      "flags": {
+        "generic-instances": false,
+        "safe-foreign-calls": false,
+        "vma-ndebug": false,
+        "vma-recording": false
+      },
+      "instantiatedWith": {},
+      "name": "VulkanMemoryAllocator",
+      "nixExpression": "VulkanMemoryAllocator-0.11.0.1-d423a64a0366.nix",
+      "sdist": {
+        "sha256": "sha256-1SVuvpve6wk5d21ibLhF2JT06q6mZHtVDdFqJJjOD20=",
+        "url": "https://hackage.haskell.org/package/VulkanMemoryAllocator-0.11.0.1/VulkanMemoryAllocator-0.11.0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+      "version": "0.11.0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "free-5.2-cf70aaba8b2097e656cb724efe76ebfed5b653041cb3fb047848fe5685b2a700",
+        "mtl-2.3.1-bbaa",
+        "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "adjunctions",
+      "nixExpression": "adjunctions-4.4.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-IUCNm9PHQzG1V86GKB5ZL1ZGbhnSp+PzfkBlIDpmMUU=",
+        "url": "https://hackage.haskell.org/package/adjunctions-4.4.4/adjunctions-4.4.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "adjunctions-4.4.4-3d1d07179756022002e0cd46fd81f53258860588b645fa80b3839a75d0fd648f",
+      "version": "4.4.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "OneTuple-0.4.2.1-33970a8c70e2365c173125bb715538c6b95c51ed19a9864eb0e3f6adef5f7c5f",
+        "QuickCheck-2.15.0.1-0f16afe4440983f4220195f3d67d3a27d9461e94ce2a1afc2a54c5678ea6d348",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "character-ps-0.1-10f77a823f1a9367390b1320f0de98e954159870c591ab9f252f0e65835e58b8",
+        "containers-0.7-fae3",
+        "data-fix-0.3.4-e2e0b0adc6f56c0756716226def96709a2d5297faa8eac80bf048275c59919a7",
+        "deepseq-1.5.1.0-1779",
+        "dlist-1.0-c8fc42a6a3ff051fc4d860a6ff32eedc7dd0b87ce9ac1d111ef1b61755822c03",
+        "exceptions-0.10.10-5eff",
+        "generically-0.1.1-a964c9da0782ca2595c8a79f1a57e1cf09455309b1f4bf9a29c7d0249b8a8a90",
+        "ghc-prim-0.13.0-8d27",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "integer-conversion-0.1.1-bfc1aefcb55154b61a0f16dd899384b01175659dd7d3a4912ea1aefc800d6d42",
+        "integer-logarithms-1.0.5-a44b24f287fbaa6ad8cfa853c5336b0b0f800cf85788e827f8c086d10255d33d",
+        "network-uri-2.6.4.2-cf804c67cb7dc634069cbfa7b9251b554dcd8a59c557280aebb12a3cc556e611",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "scientific-0.3.8.1-82d89bb329d6f01736a4a15b30c9b1f2d679b4e146cded9b8770b23e89f858cb",
+        "semialign-1.3.1-675860d62df082799842b2277d12343cc6fdbba42b631e6c96aada650dbf65e0",
+        "strict-0.5.1-02f49fe300ab40409c7ab6cd01e7cf16c902da8b3cf49917827d3da686cae3af",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "template-haskell-2.23.0.0-69f2",
+        "text-2.1.3-7fb8",
+        "text-iso8601-0.1.1-85a1fa660200c73dcfbcb6d83ce7ae15a1f00b9d075f80a3b067ed0bdf90d940",
+        "text-short-0.1.6.1-145202ad323a5e458384c65124c89a162d66d099c28621596635ec5d28c52438",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+        "these-1.2.1-d5d182d40000ea96685bbe22329416a1958b6d0b22cf1fbd4fead79e5d0701a2",
+        "time-1.14-838e",
+        "time-compat-1.9.9-64bf54753d0f49aac8bec2a639b9c0d79a95ea7df4261600efd3a977a0edfc78",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "uuid-types-1.0.6-ec4f8aa03e46f400b9c4002302646488fd15af497fe65eff4afa96a8bd590e7c",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+        "witherable-0.5-dfbbfe0cb9dd03e9e3b06b39fdc275d53821ef20c2bbfc358ece15ecf78d835f"
+      ],
+      "exeDepends": [],
+      "flagHash": "c7ecba7d2fc8",
+      "flags": {
+        "ordered-keymap": true
+      },
+      "instantiatedWith": {},
+      "name": "aeson",
+      "nixExpression": "aeson-2.2.3.0-c7ecba7d2fc8.nix",
+      "sdist": {
+        "sha256": "sha256-2qJc9CglatBdIfK/pEB3wbFNbHhLeTCiAu6QHxHMa6o=",
+        "url": "https://hackage.haskell.org/package/aeson-2.2.3.0/aeson-2.2.3.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "aeson-2.2.3.0-6b1401969f3a65d325acdfc19c81eeb4ffb13d7292e332108ce0ea14d2b85440",
+      "version": "2.2.3.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "ansi-terminal-types-1.1.3-bca52b2b656f72971da6125d2f60fb2610ae26f87f026f8d6ae66e74ac272044",
+        "base-4.21.1.0-3db1",
+        "colour-2.3.7-e993ff3eae0f54b430e3d18e4268b9e66fe7158e76ebc13b083840a1c42edc2b"
+      ],
+      "exeDepends": [],
+      "flagHash": "e63f8d0e12d0",
+      "flags": {
+        "example": false
+      },
+      "instantiatedWith": {},
+      "name": "ansi-terminal",
+      "nixExpression": "ansi-terminal-1.1.5-e63f8d0e12d0.nix",
+      "sdist": {
+        "sha256": "sha256-nPCDzvLiuoikJfEyyKgr+pMetLDDgjKyAX+PzqLiMHM=",
+        "url": "https://hackage.haskell.org/package/ansi-terminal-1.1.5/ansi-terminal-1.1.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "ansi-terminal-1.1.5-b35a94aad3bbe6ba05d52d50e0de1ff82636fb844bec27df19cb090b37e5ee1f",
+      "version": "1.1.5"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "colour-2.3.7-e993ff3eae0f54b430e3d18e4268b9e66fe7158e76ebc13b083840a1c42edc2b"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ansi-terminal-types",
+      "nixExpression": "ansi-terminal-types-1.1.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-n8nOIVfxiJvZmk0iyfHGRYlZC+D3l8Pv5xyPoXoRpok=",
+        "url": "https://hackage.haskell.org/package/ansi-terminal-types-1.1.3/ansi-terminal-types-1.1.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "ansi-terminal-types-1.1.3-bca52b2b656f72971da6125d2f60fb2610ae26f87f026f8d6ae66e74ac272044",
+      "version": "1.1.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "prettyprinter-compat-ansi-wl-pprint-1.0.2-72b9c181b6e5a74721e5fe1e1d9dc83ed71e2ea70c526114640716ccd44ae00f"
+      ],
+      "exeDepends": [],
+      "flagHash": "e63f8d0e12d0",
+      "flags": {
+        "example": false
+      },
+      "instantiatedWith": {},
+      "name": "ansi-wl-pprint",
+      "nixExpression": "ansi-wl-pprint-1.0.2-e63f8d0e12d0.nix",
+      "sdist": {
+        "sha256": "sha256-I04YE6F45UZtEhY14ZDm/zPqbwnEUSATiCTV3navJ0c=",
+        "url": "https://hackage.haskell.org/package/ansi-wl-pprint-1.0.2/ansi-wl-pprint-1.0.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "ansi-wl-pprint-1.0.2-7bcdd494ff343d3b81b17685b2949c3afe877c72173afa0fbed5e5dcbb6aeb9f",
+      "version": "1.0.2"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "array",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "array-0.5.8.0-e083",
+      "version": "0.5.8.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "1caf2f567a8b",
+      "flags": {
+        "tagged": false
+      },
+      "instantiatedWith": {},
+      "name": "assoc",
+      "nixExpression": "assoc-1.1.1-1caf2f567a8b.nix",
+      "sdist": {
+        "sha256": "sha256-IxFJt/7wn13ZWvUSKGFeOyltvQ+q3soFPgZEpLE7D/Y=",
+        "url": "https://hackage.haskell.org/package/assoc-1.1.1/assoc-1.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "assoc-1.1.1-b4b4476dbd911d8ed6957f91ec36bcfda2da70350a521d51cc11166653b7306b",
+      "version": "1.1.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "stm-2.5.3.1-bcab",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d"
+      ],
+      "exeDepends": [],
+      "flagHash": "e9ee1af043bd",
+      "flags": {
+        "bench": false,
+        "debug-auto-label": false
+      },
+      "instantiatedWith": {},
+      "name": "async",
+      "nixExpression": "async-2.2.6-e9ee1af043bd.nix",
+      "sdist": {
+        "sha256": "sha256-FIVxvBiAAxASQdpsSRMdBzJOY6iO0oOoTe8ulpRZlhk=",
+        "url": "https://hackage.haskell.org/package/async-2.2.6/async-2.2.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "async-2.2.6-cd6d5482588e1d552e718fb9e55bca91b0c6e2d4b28e1b976c01e9e043f26dd6",
+      "version": "2.2.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da"
+      ],
+      "exeDepends": [],
+      "flagHash": "8b750780311a",
+      "flags": {
+        "debug": false
+      },
+      "instantiatedWith": {},
+      "name": "atomic-primops",
+      "nixExpression": "atomic-primops-0.8.8-8b750780311a.nix",
+      "sdist": {
+        "sha256": "sha256-wEDOQQklh3YQDdiULW50bkwm+Rg5j7OATnjb5b1z5+o=",
+        "url": "https://hackage.haskell.org/package/atomic-primops-0.8.8/atomic-primops-0.8.8.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "atomic-primops-0.8.8-50b97445a017209a0c0c4854a5069857413c41016734806fa7211010f8e2cabc",
+      "version": "0.8.8"
+    },
+    {
+      "component": null,
+      "depends": [
+        "Cabal-3.14.2.0-8f4b",
+        "base-4.21.1.0-3db1",
+        "cabal-doctest-1.0.12-6e0332e713f164bf36e32a0ccbf687aea4a9046d276f7ec95e2b6198b80d39cb",
+        "logict-0.8.2.0-3c057ea68c3f6cf8732e0e136c1a9553869aeb49e9d44399db33a83fe9eb04b9",
+        "mtl-2.3.1-bbaa",
+        "template-haskell-2.23.0.0-69f2",
+        "th-desugar-1.19-ed3dd5f3018cae962b690357455a9adea9ddad2c0c4a4352bd2a4f468133d114",
+        "transformers-0.6.1.2-7ba4",
+        "unification-fd-0.12.0.3-0843699a99a4182df7325163c60fd9d0fe4d07f5d5c8f228d8c6aa3fee8d4e5d"
+      ],
+      "exeDepends": [],
+      "flagHash": "cecade7badbc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "autoapply",
+      "nixExpression": "autoapply-0.4.1.3-cecade7badbc.nix",
+      "relaxedBounds": [
+        {
+          "dependency": "th-desugar",
+          "ranges": [
+            {
+              "original": ">=1.12 && <1.15",
+              "relaxed": ">=1.12"
+            }
+          ],
+          "selectedVersion": "1.19"
+        }
+      ],
+      "sdist": {
+        "sha256": "sha256-3tCNLldtzArsYJJiFMPuNpZC4m7kF5gnRLDmpDsylb4=",
+        "url": "https://hackage.haskell.org/package/autoapply-0.4.1.3/autoapply-0.4.1.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+      "version": "0.4.1.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "base",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "base-4.21.1.0-3db1",
+      "version": "4.21.1.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "base-orphans",
+      "nixExpression": "base-orphans-0.9.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-CMwoOjE1D3vSiypdMa9pPuM38lk9PnIimZty3UlUxys=",
+        "url": "https://hackage.haskell.org/package/base-orphans-0.9.4/base-orphans-0.9.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+      "version": "0.9.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "assoc-1.1.1-b4b4476dbd911d8ed6957f91ec36bcfda2da70350a521d51cc11166653b7306b",
+        "base-4.21.1.0-3db1",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837"
+      ],
+      "exeDepends": [],
+      "flagHash": "f5bf092207d4",
+      "flags": {
+        "tagged": true
+      },
+      "instantiatedWith": {},
+      "name": "bifunctors",
+      "nixExpression": "bifunctors-5.6.3-f5bf092207d4.nix",
+      "sdist": {
+        "sha256": "sha256-rXo1fwIvTHgMUFBA1z8cBqT9aXtKC6thI7vXO1XYEVw=",
+        "url": "https://hackage.haskell.org/package/bifunctors-5.6.3/bifunctors-5.6.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "bifunctors-5.6.3-3d4817279c2beda5e94f460b7b86dbba31798a99fcc3248fbd471e2b11d9586b",
+      "version": "5.6.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "binary",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "binary-0.8.9.3-e44a",
+      "version": "0.8.9.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "binary-orphans",
+      "nixExpression": "binary-orphans-1.0.5-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-OfuunowqUZPAev7qNBc+UCL4KIXWy7MgYrXxZFxEQI0=",
+        "url": "https://hackage.haskell.org/package/binary-orphans-1.0.5/binary-orphans-1.0.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "binary-orphans-1.0.5-5e1d154c90c5ca41758ccde8dcebbd9230e0f380dfa9cc8de44ec14bb9d17668",
+      "version": "1.0.5"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "f5bf092207d4",
+      "flags": {
+        "tagged": true
+      },
+      "instantiatedWith": {},
+      "name": "boring",
+      "nixExpression": "boring-0.2.2-f5bf092207d4.nix",
+      "sdist": {
+        "sha256": "sha256-kouvH/9psXZY+3AUocw+Igs7abUica6cBFL4LWez74Y=",
+        "url": "https://hackage.haskell.org/package/boring-0.2.2/boring-0.2.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "boring-0.2.2-53008216359b3f3ff0e8a9c08fdb95a7d4c89a802314f0a78b90b98a5293cc6b",
+      "version": "0.2.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "binary-orphans-1.0.5-5e1d154c90c5ca41758ccde8dcebbd9230e0f380dfa9cc8de44ec14bb9d17668",
+        "bytestring-0.12.2.0-9608",
+        "cereal-0.5.8.3-d8f9a6946d54f3201b0487a334d309f86c3dfaae7aa37f0f7022997e6196abc0",
+        "containers-0.7-fae3",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "scientific-0.3.8.1-82d89bb329d6f01736a4a15b30c9b1f2d679b4e146cded9b8770b23e89f858cb",
+        "text-2.1.3-7fb8",
+        "time-1.14-838e",
+        "transformers-0.6.1.2-7ba4",
+        "transformers-compat-0.7.2-a9662f369a1b8860d619751a94415da4d7b539fd46b01e5036498f7de120e8df",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "bytes",
+      "nixExpression": "bytes-0.17.5-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-EAswUAO58C0CGNTUOuzgjNNMh1R1SCzlkH/WLWNGtUg=",
+        "url": "https://hackage.haskell.org/package/bytes-0.17.5/bytes-0.17.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "bytes-0.17.5-e319da8904185a715679d4c21c9abd48ba95b7b3d1a43842f90277e797d199d0",
+      "version": "0.17.5"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "bytestring",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "bytestring-0.12.2.0-9608",
+      "version": "0.12.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "Cabal-3.14.2.0-8f4b",
+        "base-4.21.1.0-3db1",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "cabal-doctest",
+      "nixExpression": "cabal-doctest-1.0.12-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-MRHw0jBF/mUGN/c719yVN3YDF0lcbMzoVJ5+xZqjmyw=",
+        "url": "https://hackage.haskell.org/package/cabal-doctest-1.0.12/cabal-doctest-1.0.12.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "cabal-doctest-1.0.12-6e0332e713f164bf36e32a0ccbf687aea4a9046d276f7ec95e2b6198b80d39cb",
+      "version": "1.0.12"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "call-stack",
+      "nixExpression": "call-stack-0.4.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-QwvPijQE9+VTGVc8C4B7E1aUbwyPKJuz2a+yecY2uHs=",
+        "url": "https://hackage.haskell.org/package/call-stack-0.4.0/call-stack-0.4.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "call-stack-0.4.0-e63aa48886bcce686280cbee52a9017f38311daa14958e0618152d66ddb8f3e1",
+      "version": "0.4.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flagHash": "26d8fc0bd563",
+      "flags": {
+        "bytestring-builder": false
+      },
+      "instantiatedWith": {},
+      "name": "cereal",
+      "nixExpression": "cereal-0.5.8.3-26d8fc0bd563.nix",
+      "sdist": {
+        "sha256": "sha256-mZBSIGYbJuW9kRML2XclVJOGCKWx1xckCm6zMRIeD2o=",
+        "url": "https://hackage.haskell.org/package/cereal-0.5.8.3/cereal-0.5.8.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "cereal-0.5.8.3-d8f9a6946d54f3201b0487a334d309f86c3dfaae7aa37f0f7022997e6196abc0",
+      "version": "0.5.8.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "character-ps",
+      "nixExpression": "character-ps-0.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-It5x/eOLI20+kWioMrXh510ftPQChme990eztMjBUpw=",
+        "url": "https://hackage.haskell.org/package/character-ps-0.1/character-ps-0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "character-ps-0.1-10f77a823f1a9367390b1320f0de98e954159870c591ab9f252f0e65835e58b8",
+      "version": "0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "4093fd64e165",
+      "flags": {
+        "llvm": false
+      },
+      "instantiatedWith": {},
+      "name": "clock",
+      "nixExpression": "clock-0.8.4-4093fd64e165.nix",
+      "sdist": {
+        "sha256": "sha256-aumJiv54il4zTNX61dGKPC6OWfoJqve5V9uzikdn3y4=",
+        "url": "https://hackage.haskell.org/package/clock-0.8.4/clock-0.8.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "clock-0.8.4-624c9129bd0dce222ab0d2ebaa727797913f63f420867a97aa4af8f9d3b50c23",
+      "version": "0.8.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "colour",
+      "nixExpression": "colour-2.3.7-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-HzsQVWdavk4zYoAMyb96ubkt/fIaH2yCslJhEnC+loA=",
+        "url": "https://hackage.haskell.org/package/colour-2.3.7/colour-2.3.7.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "colour-2.3.7-e993ff3eae0f54b430e3d18e4268b9e66fe7158e76ebc13b083840a1c42edc2b",
+      "version": "2.3.7"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "8daacaa32361",
+      "flags": {
+        "containers": true,
+        "distributive": true,
+        "indexed-traversable": true
+      },
+      "instantiatedWith": {},
+      "name": "comonad",
+      "nixExpression": "comonad-5.0.10-8daacaa32361.nix",
+      "sdist": {
+        "sha256": "sha256-6XOd8r9ZRJWAYqTqc73jvzXAh5zuCUTt9/Bb6/mT+cE=",
+        "url": "https://hackage.haskell.org/package/comonad-5.0.10/comonad-5.0.10.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+      "version": "5.0.10"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "boring-0.2.2-53008216359b3f3ff0e8a9c08fdb95a7d4c89a802314f0a78b90b98a5293cc6b",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "mtl-2.3.1-bbaa",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "constraints",
+      "nixExpression": "constraints-0.14.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-gIAh4hfDnrSqp2z4Wr9D9OW/Q5YUPYa7InUGjdi7bTk=",
+        "url": "https://hackage.haskell.org/package/constraints-0.14.4/constraints-0.14.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "constraints-0.14.4-1355dee5386505d00b631617007af167bf252081c6fe70e004d1eb062679999e",
+      "version": "0.14.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "aeson-2.2.3.0-6b1401969f3a65d325acdfc19c81eeb4ffb13d7292e332108ce0ea14d2b85440",
+        "base-4.21.1.0-3db1",
+        "constraints-0.14.4-1355dee5386505d00b631617007af167bf252081c6fe70e004d1eb062679999e",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "1fc839157e90",
+      "flags": {
+        "build-readme": true
+      },
+      "instantiatedWith": {},
+      "name": "constraints-extras",
+      "nixExpression": "constraints-extras-0.4.0.2-1fc839157e90.nix",
+      "sdist": {
+        "sha256": "sha256-zH/bJiXxuusWUBF22OLrbaFqNEjy8KN+GIKJxQPLSCw=",
+        "url": "https://hackage.haskell.org/package/constraints-extras-0.4.0.2/constraints-extras-0.4.0.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "constraints-extras-0.4.0.2-d284b9495880b20d8eb5069e0adf4953d65ac480c038e304376ae28b7a43f5b0",
+      "version": "0.4.0.2"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "containers",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "containers-0.7-fae3",
+      "version": "0.7"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
+        "base-4.21.1.0-3db1",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "188e8fc53b5f",
+      "flags": {
+        "statevar": true
+      },
+      "instantiatedWith": {},
+      "name": "contravariant",
+      "nixExpression": "contravariant-1.5.6-188e8fc53b5f.nix",
+      "sdist": {
+        "sha256": "sha256-ZfMmA1TuX9Hyx//FTP+Z0it5TCVPBTc0l5rTeCDm7+M=",
+        "url": "https://hackage.haskell.org/package/contravariant-1.5.6/contravariant-1.5.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+      "version": "1.5.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "data-fix",
+      "nixExpression": "data-fix-0.3.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-jfBS0YwEernpIAU2qHmbWvOZfr7Luwkac4S2voQWqzc=",
+        "url": "https://hackage.haskell.org/package/data-fix-0.3.4/data-fix-0.3.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "data-fix-0.3.4-e2e0b0adc6f56c0756716226def96709a2d5297faa8eac80bf048275c59919a7",
+      "version": "0.3.4"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "deepseq",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "deepseq-1.5.1.0-1779",
+      "version": "1.5.1.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "constraints-extras-0.4.0.2-d284b9495880b20d8eb5069e0adf4953d65ac480c038e304376ae28b7a43f5b0",
+        "containers-0.7-fae3",
+        "dependent-sum-0.7.2.0-a8ab3cff18544b75bb7521bb521ee6bce6bb323bc26a891d9c531c8dd218c5af"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "dependent-map",
+      "nixExpression": "dependent-map-0.4.0.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-TaMuPFeor7HmFmS6yeecO0EOMeg5/9eODHcWvkFaLN4=",
+        "url": "https://hackage.haskell.org/package/dependent-map-0.4.0.1/dependent-map-0.4.0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "dependent-map-0.4.0.1-496d76a47da63bc482151cca85d1d9c9cf4285a2d9390887fe3092689960bb0f",
+      "version": "0.4.0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "constraints-extras-0.4.0.2-d284b9495880b20d8eb5069e0adf4953d65ac480c038e304376ae28b7a43f5b0",
+        "some-1.0.6-6f7dc8ad2f18daa0907d2f63529b5ef63f89b016b7d964148b2dbbd8835e645f"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "dependent-sum",
+      "nixExpression": "dependent-sum-0.7.2.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-gmVh7PKFq8hXveBD5arFDLenFXqvJP0a7iaiXUwqPLs=",
+        "url": "https://hackage.haskell.org/package/dependent-sum-0.7.2.0/dependent-sum-0.7.2.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "dependent-sum-0.7.2.0-a8ab3cff18544b75bb7521bb521ee6bce6bb323bc26a891d9c531c8dd218c5af",
+      "version": "0.7.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "338293868410",
+      "flags": {
+        "sumtypes": false
+      },
+      "instantiatedWith": {},
+      "name": "derive-storable",
+      "nixExpression": "derive-storable-0.3.1.0-338293868410.nix",
+      "sdist": {
+        "sha256": "sha256-TDN0Ua+DCeJZfDiLc01MSDe9IRdDj8+UfShdj6+QRH8=",
+        "url": "https://hackage.haskell.org/package/derive-storable-0.3.1.0/derive-storable-0.3.1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "derive-storable-0.3.1.0-571a4f6c2d414cb22e58978ddd05cd992ea92244fb279140b2de703f7f64d95f",
+      "version": "0.3.1.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "derive-storable-0.3.1.0-571a4f6c2d414cb22e58978ddd05cd992ea92244fb279140b2de703f7f64d95f",
+        "ghc-9.12.3-2625",
+        "ghci-9.12.3-dfa3"
+      ],
+      "exeDepends": [],
+      "flagHash": "2965dbb0a0ec",
+      "flags": {
+        "sumtypes": false
+      },
+      "instantiatedWith": {},
+      "name": "derive-storable-plugin",
+      "nixExpression": "derive-storable-plugin-0.2.3.7-2965dbb0a0ec.nix",
+      "relaxedBounds": [
+        {
+          "dependency": "ghc",
+          "ranges": [
+            {
+              "original": ">=8.2 && <9.7",
+              "relaxed": ">=8.2"
+            }
+          ],
+          "selectedVersion": "9.12.3"
+        },
+        {
+          "dependency": "ghci",
+          "ranges": [
+            {
+              "original": ">=8.2 && <9.7",
+              "relaxed": ">=8.2"
+            }
+          ],
+          "selectedVersion": "9.12.3"
+        }
+      ],
+      "sdist": {
+        "sha256": "sha256-p2JcUPJENGZchpagbuOAOQ3FIQKmLBnwpNDFMkRlbEE=",
+        "url": "https://hackage.haskell.org/package/derive-storable-plugin-0.2.3.7/derive-storable-plugin-0.2.3.7.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "derive-storable-plugin-0.2.3.7-6ea77b4129fe9f3e3b57cc1705e9692c63894eba499ba5754d982eaa86469e5a",
+      "version": "0.2.3.7"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "file-io-0.1.5-c4d1",
+        "filepath-1.5.4.0-26c7",
+        "os-string-2.0.8-ab1f",
+        "time-1.14-838e",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "directory",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "directory-1.3.9.0-e6d0",
+      "version": "1.3.9.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "f5bf092207d4",
+      "flags": {
+        "tagged": true
+      },
+      "instantiatedWith": {},
+      "name": "distributive",
+      "nixExpression": "distributive-0.6.3-f5bf092207d4.nix",
+      "sdist": {
+        "sha256": "sha256-rusCiiPbn5sHPiSmvXZrebnVjCtAewa/MylsJ+kmS6o=",
+        "url": "https://hackage.haskell.org/package/distributive-0.6.3/distributive-0.6.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+      "version": "0.6.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779"
+      ],
+      "exeDepends": [],
+      "flagHash": "bf147c92ce56",
+      "flags": {
+        "werror": false
+      },
+      "instantiatedWith": {},
+      "name": "dlist",
+      "nixExpression": "dlist-1.0-bf147c92ce56.nix",
+      "sdist": {
+        "sha256": "sha256-Fz1jcyi7Fz/MNl8w0p/0qUKSoeDlVYrrPfwR3oFRARU=",
+        "url": "https://hackage.haskell.org/package/dlist-1.0/dlist-1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "dlist-1.0-c8fc42a6a3ff051fc4d860a6ff32eedc7dd0b87ce9ac1d111ef1b61755822c03",
+      "version": "1.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "mtl-2.3.1-bbaa",
+        "stm-2.5.3.1-bcab",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "exceptions",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "exceptions-0.10.10-5eff",
+      "version": "0.10.10"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "clock-0.8.4-624c9129bd0dce222ab0d2ebaa727797913f63f420867a97aa4af8f9d3b50c23",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "process-1.6.26.1-b639",
+        "time-1.14-838e",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "extra",
+      "nixExpression": "extra-1.8.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-ZqfW1xhkanvagi1nVQ3BhcbiWtH3/s8G/BMuMACYtZg=",
+        "url": "https://hackage.haskell.org/package/extra-1.8.1/extra-1.8.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "extra-1.8.1-96a84a27572a840691578a59f0551260b9c48faab704c4dcf8abca7454b905e2",
+      "version": "1.8.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "file-embed",
+      "nixExpression": "file-embed-0.0.16.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-XxhnLv+TY1VVfN0WOQVFEgXX7iJ0LtrDE90nz0Kj9BU=",
+        "url": "https://hackage.haskell.org/package/file-embed-0.0.16.0/file-embed-0.0.16.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "file-embed-0.0.16.0-541662c097af174ab0a3943e57bec33c0d139b318efffd02cc43cf55ebc2046f",
+      "version": "0.0.16.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "filepath-1.5.4.0-26c7",
+        "os-string-2.0.8-ab1f",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "file-io",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "file-io-0.1.5-c4d1",
+      "version": "0.1.5"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "exceptions-0.10.10-5eff",
+        "os-string-2.0.8-ab1f",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "filepath",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "filepath-1.5.4.0-26c7",
+      "version": "1.5.4.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "exceptions-0.10.10-5eff",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "mtl-2.3.1-bbaa",
+        "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+        "transformers-0.6.1.2-7ba4",
+        "transformers-base-0.4.6.1-887f8d26bf59c1a38a3bfe714b913928494c63b7042f46738f919c6088489621"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "free",
+      "nixExpression": "free-5.2-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-coZ/fIkXMmN2Vzbo05XpQpHxqupibssdZz1yzpC5T4k=",
+        "url": "https://hackage.haskell.org/package/free-5.2/free-5.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "free-5.2-cf70aaba8b2097e656cb724efe76ebfed5b653041cb3fb047848fe5685b2a700",
+      "version": "5.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "generically",
+      "nixExpression": "generically-0.1.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-BMWkNr7EsEH3GnM/VqG9f0NfY93o0+tcH0jVW028Q88=",
+        "url": "https://hackage.haskell.org/package/generically-0.1.1/generically-0.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "generically-0.1.1-a964c9da0782ca2595c8a79f1a57e1cf09455309b1f4bf9a29c7d0249b8a8a90",
+      "version": "0.1.1"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "exceptions-0.10.10-5eff",
+        "filepath-1.5.4.0-26c7",
+        "ghc-boot-9.12.3-4e25",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-heap-9.12.3-ecc2",
+        "ghci-9.12.3-dfa3",
+        "hpc-0.7.0.2-8b2c",
+        "os-string-2.0.8-ab1f",
+        "process-1.6.26.1-b639",
+        "semaphore-compat-1.0.0-9f25",
+        "stm-2.5.3.1-bcab",
+        "time-1.14-838e",
+        "transformers-0.6.1.2-7ba4",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-9.12.3-2625",
+      "version": "9.12.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-bignum",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-bignum-1.3-f0ca",
+      "version": "1.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-platform-0.1.0.0-f30f",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-boot",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-boot-9.12.3-4e25",
+      "version": "9.12.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27",
+        "pretty-1.1.3.6-8ecb"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-boot-th",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-boot-th-9.12.3-430d",
+      "version": "9.12.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "ghc-internal-9.1203.0-81dd",
+        "ghc-prim-0.13.0-8d27",
+        "rts-1.0.2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-heap",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-heap-9.12.3-ecc2",
+      "version": "9.12.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "ghc-bignum-1.3-f0ca",
+        "ghc-prim-0.13.0-8d27",
+        "rts-1.0.2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-internal",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-internal-9.1203.0-81dd",
+      "version": "9.1203.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-platform",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-platform-0.1.0.0-f30f",
+      "version": "0.1.0.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "rts-1.0.2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-prim",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghc-prim-0.13.0-8d27",
+      "version": "0.13.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghc-trace-events",
+      "nixExpression": "ghc-trace-events-0.1.2.10-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-8II+H4Z5fjFwPZZav0mvOnICHE8B0Q8Rhwc08sLUdDg=",
+        "url": "https://hackage.haskell.org/package/ghc-trace-events-0.1.2.10/ghc-trace-events-0.1.2.10.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "ghc-trace-events-0.1.2.10-7fe73cfa7087eaf74ddc1f6693c8bb6c7ef4d99df3b8b626f29e32698b92c9ec",
+      "version": "0.1.2.10"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "filepath-1.5.4.0-26c7",
+        "ghc-boot-9.12.3-4e25",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-heap-9.12.3-ecc2",
+        "ghc-prim-0.13.0-8d27",
+        "rts-1.0.2",
+        "transformers-0.6.1.2-7ba4",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ghci",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "ghci-9.12.3-dfa3",
+      "version": "9.12.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "filepath-1.5.4.0-26c7",
+        "os-string-2.0.8-ab1f",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6f8be4a0ae14",
+      "flags": {
+        "arch-native": false,
+        "random-initial-seed": false
+      },
+      "instantiatedWith": {},
+      "name": "hashable",
+      "nixExpression": "hashable-1.5.1.0-6f8be4a0ae14.nix",
+      "sdist": {
+        "sha256": "sha256-7Qt8EM6Syf/kVCDa3DjG0520hv82M/8TVnzJ9195sRI=",
+        "url": "https://hackage.haskell.org/package/hashable-1.5.1.0/hashable-1.5.1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+      "version": "1.5.1.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "hostname",
+      "nixExpression": "hostname-1.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-m0PasbbaUh81aFsgVV2gBzjI4TbrlyRYx4YkJAapz1w=",
+        "url": "https://hackage.haskell.org/package/hostname-1.0/hostname-1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "hostname-1.0-3832e036bb52b9e80f64f3cee9979ad31c7cd50f100f102f6eb0f9763fc059d6",
+      "version": "1.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "time-1.14-838e"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "hpc",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "hpc-0.7.0.2-8b2c",
+      "version": "0.7.0.2"
+    },
+    {
+      "component": "exe:hsc2hs",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "process-1.6.26.1-b639"
+      ],
+      "exeDepends": [],
+      "flagHash": "902b6403a7df",
+      "flags": {
+        "in-ghc-tree": false
+      },
+      "instantiatedWith": {},
+      "name": "hsc2hs",
+      "nixExpression": "hsc2hs-0.68.10-902b6403a7df.nix",
+      "sdist": {
+        "sha256": "sha256-b04014j+LKcJHuChAwfuinwGChuokPK/+tFqfU1c73Y=",
+        "url": "https://hackage.haskell.org/package/hsc2hs-0.68.10/hsc2hs-0.68.10.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "hsc2hs-0.68.10-e-hsc2hs-c7cf71a973174d834360a45a212a3204b868ceadc564b852cbd0c7521dc9d0c4",
+      "version": "0.68.10"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "indexed-traversable",
+      "nixExpression": "indexed-traversable-0.1.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-WL4Jr9861aJcKqDSp9+A1gLfCfTnbTq/K3zbDnXQOyI=",
+        "url": "https://hackage.haskell.org/package/indexed-traversable-0.1.4/indexed-traversable-0.1.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+      "version": "0.1.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "OneTuple-0.4.2.1-33970a8c70e2365c173125bb715538c6b95c51ed19a9864eb0e3f6adef5f7c5f",
+        "base-4.21.1.0-3db1",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "indexed-traversable-instances",
+      "nixExpression": "indexed-traversable-instances-0.1.2-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-PCu2L7oUHWaWF3Bw1juIvFaxlLxg9rc9ImOwJE4vx8E=",
+        "url": "https://hackage.haskell.org/package/indexed-traversable-instances-0.1.2/indexed-traversable-instances-0.1.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "indexed-traversable-instances-0.1.2-c744d0bccd1adafca8817683b833e1bd2c31bdef6e8db9200ad3ba663f064ece",
+      "version": "0.1.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "integer-conversion",
+      "nixExpression": "integer-conversion-0.1.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-wYFkoEgHMxD2NT68ZMkDe1KkuCmZY84F4Ce89g4iFVo=",
+        "url": "https://hackage.haskell.org/package/integer-conversion-0.1.1/integer-conversion-0.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "integer-conversion-0.1.1-bfc1aefcb55154b61a0f16dd899384b01175659dd7d3a4912ea1aefc800d6d42",
+      "version": "0.1.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "2bbfb7c3c4f2",
+      "flags": {
+        "check-bounds": false,
+        "integer-gmp": true
+      },
+      "instantiatedWith": {},
+      "name": "integer-logarithms",
+      "nixExpression": "integer-logarithms-1.0.5-2bbfb7c3c4f2.nix",
+      "sdist": {
+        "sha256": "sha256-Zt/28fd4/h7GiROf4SXNTmqVZDc0xlHIker6LFBmlFk=",
+        "url": "https://hackage.haskell.org/package/integer-logarithms-1.0.5/integer-logarithms-1.0.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "integer-logarithms-1.0.5-a44b24f287fbaa6ad8cfa853c5336b0b0f800cf85788e827f8c086d10255d33d",
+      "version": "1.0.5"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bifunctors-5.6.3-3d4817279c2beda5e94f460b7b86dbba31798a99fcc3248fbd471e2b11d9586b",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+        "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+        "stm-2.5.3.1-bcab",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+        "transformers-0.6.1.2-7ba4",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "invariant",
+      "nixExpression": "invariant-0.6.5-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-Ymvex8kl+w8ViW3Md2mSywCl/PmSEVKME+dTXnI5bjo=",
+        "url": "https://hackage.haskell.org/package/invariant-0.6.5/invariant-0.6.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "invariant-0.6.5-063e6c3951c47555b2582dc749d6dcff0db5ecb1add1811834853c956613beb8",
+      "version": "0.6.5"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "adjunctions-4.4.4-3d1d07179756022002e0cd46fd81f53258860588b645fa80b3839a75d0fd648f",
+        "base-4.21.1.0-3db1",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "exceptions-0.10.10-5eff",
+        "free-5.2-cf70aaba8b2097e656cb724efe76ebfed5b653041cb3fb047848fe5685b2a700",
+        "invariant-0.6.5-063e6c3951c47555b2582dc749d6dcff0db5ecb1add1811834853c956613beb8",
+        "mtl-2.3.1-bbaa",
+        "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "kan-extensions",
+      "nixExpression": "kan-extensions-5.2.8-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-922qRKgNQjyEnV+1UuKiCx4vR7Y4yImjTLGlvRqwjSE=",
+        "url": "https://hackage.haskell.org/package/kan-extensions-5.2.8/kan-extensions-5.2.8.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "kan-extensions-5.2.8-60bb6c350ea6b9cd4c015d7af8d7f5cda9aa16172b513ab5df628f9089d47993",
+      "version": "5.2.8"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "assoc-1.1.1-b4b4476dbd911d8ed6957f91ec36bcfda2da70350a521d51cc11166653b7306b",
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "bifunctors-5.6.3-3d4817279c2beda5e94f460b7b86dbba31798a99fcc3248fbd471e2b11d9586b",
+        "bytestring-0.12.2.0-9608",
+        "call-stack-0.4.0-e63aa48886bcce686280cbee52a9017f38311daa14958e0618152d66ddb8f3e1",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "exceptions-0.10.10-5eff",
+        "filepath-1.5.4.0-26c7",
+        "free-5.2-cf70aaba8b2097e656cb724efe76ebfed5b653041cb3fb047848fe5685b2a700",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "indexed-traversable-instances-0.1.2-c744d0bccd1adafca8817683b833e1bd2c31bdef6e8db9200ad3ba663f064ece",
+        "kan-extensions-5.2.8-60bb6c350ea6b9cd4c015d7af8d7f5cda9aa16172b513ab5df628f9089d47993",
+        "mtl-2.3.1-bbaa",
+        "parallel-3.2.2.0-9350ce2a309a09c7eec7cf54f037ed4ff216d2d88ca60d908eca1b8731eecfab",
+        "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+        "reflection-2.1.9-edda9e8996e64357391cbd30996d7671ef2e964ce0e6ef40b104136cf1587fb5",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "strict-0.5.1-02f49fe300ab40409c7ab6cd01e7cf16c902da8b3cf49917827d3da686cae3af",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "template-haskell-2.23.0.0-69f2",
+        "text-2.1.3-7fb8",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+        "these-1.2.1-d5d182d40000ea96685bbe22329416a1958b6d0b22cf1fbd4fead79e5d0701a2",
+        "transformers-0.6.1.2-7ba4",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "d859385b87b8",
+      "flags": {
+        "benchmark-uniplate": false,
+        "dump-splices": false,
+        "inlining": true,
+        "j": false,
+        "test-hunit": true,
+        "test-properties": true,
+        "test-templates": true,
+        "trustworthy": true
+      },
+      "instantiatedWith": {},
+      "name": "lens",
+      "nixExpression": "lens-5.3.6-d859385b87b8.nix",
+      "sdist": {
+        "sha256": "sha256-00Xc8f2k1KEnuE1CY4ti94PPUnUL2P0UqxY3UQwQI8I=",
+        "url": "https://hackage.haskell.org/package/lens-5.3.6/lens-5.3.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "lens-5.3.6-997fc8344ab55f5e06b1a2141995c2fea8f59481cb646c11667a9d005573a282",
+      "version": "5.3.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "adjunctions-4.4.4-3d1d07179756022002e0cd46fd81f53258860588b645fa80b3839a75d0fd648f",
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "binary-0.8.9.3-e44a",
+        "bytes-0.17.5-e319da8904185a715679d4c21c9abd48ba95b7b3d1a43842f90277e797d199d0",
+        "cereal-0.5.8.3-d8f9a6946d54f3201b0487a334d309f86c3dfaae7aa37f0f7022997e6196abc0",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "lens-5.3.6-997fc8344ab55f5e06b1a2141995c2fea8f59481cb646c11667a9d005573a282",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "reflection-2.1.9-edda9e8996e64357391cbd30996d7671ef2e964ce0e6ef40b104136cf1587fb5",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "4ff439ed3043",
+      "flags": {
+        "herbie": false,
+        "template-haskell": true
+      },
+      "instantiatedWith": {},
+      "name": "linear",
+      "nixExpression": "linear-1.23.3-4ff439ed3043.nix",
+      "sdist": {
+        "sha256": "sha256-xwmH9OWoH9OrE2D8AFZ4C4KYtGeq2SXE8tfwUzSF+iI=",
+        "url": "https://hackage.haskell.org/package/linear-1.23.3/linear-1.23.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "linear-1.23.3-9cc10829e3f4a84a4a825b1c6240c22b17d48350be3e2c28f6ce5fb80795e4fc",
+      "version": "1.23.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "exceptions-0.10.10-5eff",
+        "mtl-2.3.1-bbaa",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "logict",
+      "nixExpression": "logict-0.8.2.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-GJrm+ByOaNlOz4zmRAlU48fKPyN5c+9mAIlu6PxGq+8=",
+        "url": "https://hackage.haskell.org/package/logict-0.8.2.0/logict-0.8.2.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "logict-0.8.2.0-3c057ea68c3f6cf8732e0e136c1a9553869aeb49e9d44399db33a83fe9eb04b9",
+      "version": "0.8.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "managed",
+      "nixExpression": "managed-1.0.11-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-rOEct8z/qYorEk+gOe75o1hUMDtTkV5lwzmpUEpy/14=",
+        "url": "https://hackage.haskell.org/package/managed-1.0.11/managed-1.0.11.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "managed-1.0.11-980ffa5afdf4cb2931ab61caa9a5d5ab9f288beeb196a360bd423584b9e9edab",
+      "version": "1.0.11"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "mtl",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "mtl-2.3.1-bbaa",
+      "version": "2.3.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "parsec-3.1.18.0-04ce",
+        "template-haskell-2.23.0.0-69f2",
+        "th-compat-0.1.7-f77898e30b62de18a574114ed9bf0ae139135041a662c7537776d2ce44491eb6"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "network-uri",
+      "nixExpression": "network-uri-2.6.4.2-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-nBiJcxJuiTJQuIHyDogR3KBsIjwjQCsG96Hy6ZV5cig=",
+        "url": "https://hackage.haskell.org/package/network-uri-2.6.4.2/network-uri-2.6.4.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "network-uri-2.6.4.2-cf804c67cb7dc634069cbfa7b9251b554dcd8a59c557280aebb12a3cc556e611",
+      "version": "2.6.4.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "ghc-heap-9.12.3-ecc2",
+        "stm-2.5.3.1-bcab",
+        "text-2.1.3-7fb8",
+        "time-1.14-838e",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+        "wherefrom-compat-0.1.1.1-51b48fe14130479a06a83fe7a5345a9983f583bcf8bf609e6bde6506a37427b7"
+      ],
+      "exeDepends": [],
+      "flagHash": "617d495bc36c",
+      "flags": {
+        "bytestring": true,
+        "text": true,
+        "vector": true
+      },
+      "instantiatedWith": {},
+      "name": "nothunks",
+      "nixExpression": "nothunks-0.3.1-617d495bc36c.nix",
+      "sdist": {
+        "sha256": "sha256-N4P5Uv5EjtND9U/Bh7G3wGJEODjO9xxUnpGCe8l+l10=",
+        "url": "https://hackage.haskell.org/package/nothunks-0.3.1/nothunks-0.3.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "nothunks-0.3.1-b7b69f0d5db01c7022eead4251c95d037052dc45ca9abed25aa72c5dab26d1f5",
+      "version": "0.3.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "exceptions-0.10.10-5eff",
+        "ghc-trace-events-0.1.2.10-7fe73cfa7087eaf74ddc1f6693c8bb6c7ef4d99df3b8b626f29e32698b92c9ec",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "opentelemetry",
+      "nixExpression": "opentelemetry-0.8.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-6b8cOHbeG+EuDLHX7rdYUn6GOYnqbwiKckGyywST5BU=",
+        "url": "https://hackage.haskell.org/package/opentelemetry-0.8.0/opentelemetry-0.8.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "opentelemetry-0.8.0-b0fe63fcb45ae655f820c6bf1c6599070a84cb4977e3684fe6b2840d5f9ac051",
+      "version": "0.8.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "ordered-containers",
+      "nixExpression": "ordered-containers-0.2.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-PaFnPiThKQLCh57gi3Pml49r+nBpOxOZXr9Iv7eu5UY=",
+        "url": "https://hackage.haskell.org/package/ordered-containers-0.2.4/ordered-containers-0.2.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "ordered-containers-0.2.4-1c02c3a07c6943d262640d9414af095aff3fdce1fc99e5a2cea066c357976678",
+      "version": "0.2.4"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "exceptions-0.10.10-5eff",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "os-string",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "os-string-2.0.8-ab1f",
+      "version": "2.0.8"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "parallel",
+      "nixExpression": "parallel-3.2.2.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-FwRTpxoqizHMpjElUz93cdfevrY5cAvavdd5w02KbvY=",
+        "url": "https://hackage.haskell.org/package/parallel-3.2.2.0/parallel-3.2.2.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "parallel-3.2.2.0-9350ce2a309a09c7eec7cf54f037ed4ff216d2d88ca60d908eca1b8731eecfab",
+      "version": "3.2.2.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "mtl-2.3.1-bbaa",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "parsec",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "parsec-3.1.18.0-04ce",
+      "version": "3.1.18.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "pretty",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "pretty-1.1.3.6-8ecb",
+      "version": "1.1.3.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "mtl-2.3.1-bbaa",
+        "prettyprinter-1.7.1-ff84bf14f54081c5406c75a136d3f0956ac11022b11b801710546b2a990f5502",
+        "prettyprinter-ansi-terminal-1.1.3-934257934d40852501d97292948095dbbf002f10555988bb3f8eecab1004e50a",
+        "text-2.1.3-7fb8",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "e0452a7344ed",
+      "flags": {
+        "buildexample": false,
+        "buildexe": true
+      },
+      "instantiatedWith": {},
+      "name": "pretty-simple",
+      "nixExpression": "pretty-simple-4.1.4.0-e0452a7344ed.nix",
+      "sdist": {
+        "sha256": "sha256-OlGqXJh7unnCvHWxSyiyvLp4YvGBYkMYEUdlEr4trh8=",
+        "url": "https://hackage.haskell.org/package/pretty-simple-4.1.4.0/pretty-simple-4.1.4.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "pretty-simple-4.1.4.0-a10d74719124825df78012ff205b64ca7951f7527c659a23ee575d672c46d126",
+      "version": "4.1.4.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "91a36e1eef15",
+      "flags": {
+        "buildreadme": false,
+        "text": true
+      },
+      "instantiatedWith": {},
+      "name": "prettyprinter",
+      "nixExpression": "prettyprinter-1.7.1-91a36e1eef15.nix",
+      "sdist": {
+        "sha256": "sha256-Xm6mkDEU+hGPzDWWM9+37N3suSwGyFPQKne3KyUfC0U=",
+        "url": "https://hackage.haskell.org/package/prettyprinter-1.7.1/prettyprinter-1.7.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "prettyprinter-1.7.1-ff84bf14f54081c5406c75a136d3f0956ac11022b11b801710546b2a990f5502",
+      "version": "1.7.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "ansi-terminal-1.1.5-b35a94aad3bbe6ba05d52d50e0de1ff82636fb844bec27df19cb090b37e5ee1f",
+        "base-4.21.1.0-3db1",
+        "prettyprinter-1.7.1-ff84bf14f54081c5406c75a136d3f0956ac11022b11b801710546b2a990f5502",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "prettyprinter-ansi-terminal",
+      "nixExpression": "prettyprinter-ansi-terminal-1.1.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-gTc5MIrWBQYgV4mU7/4hBYoXCjQXFqz1JXP65CtbHbM=",
+        "url": "https://hackage.haskell.org/package/prettyprinter-ansi-terminal-1.1.3/prettyprinter-ansi-terminal-1.1.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "prettyprinter-ansi-terminal-1.1.3-934257934d40852501d97292948095dbbf002f10555988bb3f8eecab1004e50a",
+      "version": "1.1.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "prettyprinter-1.7.1-ff84bf14f54081c5406c75a136d3f0956ac11022b11b801710546b2a990f5502",
+        "prettyprinter-ansi-terminal-1.1.3-934257934d40852501d97292948095dbbf002f10555988bb3f8eecab1004e50a",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "prettyprinter-compat-ansi-wl-pprint",
+      "nixExpression": "prettyprinter-compat-ansi-wl-pprint-1.0.2-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-BbJyUfGLke+/FMaHwoUTI7kgMiIDN80Eqx90GoQBnlU=",
+        "url": "https://hackage.haskell.org/package/prettyprinter-compat-ansi-wl-pprint-1.0.2/prettyprinter-compat-ansi-wl-pprint-1.0.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "prettyprinter-compat-ansi-wl-pprint-1.0.2-72b9c181b6e5a74721e5fe1e1d9dc83ed71e2ea70c526114640716ccd44ae00f",
+      "version": "1.0.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "primitive",
+      "nixExpression": "primitive-0.9.1.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-RLTeQYE8e8Xbilf4fDYSoGm2UIaUYmi6FlCXJS69PXY=",
+        "url": "https://hackage.haskell.org/package/primitive-0.9.1.0/primitive-0.9.1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+      "version": "0.9.1.0"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "os-string-2.0.8-ab1f",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "process",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "process-1.6.26.1-b639",
+      "version": "1.6.26.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "bifunctors-5.6.3-3d4817279c2beda5e94f460b7b86dbba31798a99fcc3248fbd471e2b11d9586b",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+        "distributive-0.6.3-5412526905e9b829394a82beb3e4a05a13a83f1074eb0b8ff097989d8de768a6",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "profunctors",
+      "nixExpression": "profunctors-5.6.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-ucb0JzaNLoEeTEi1kAUhhnJFj9LwCgLL77i+nHUcDvM=",
+        "url": "https://hackage.haskell.org/package/profunctors-5.6.3/profunctors-5.6.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "profunctors-5.6.3-b71eddf6940726b085b0eef7103f723869c71c2261700df1b639a173a5ec327d",
+      "version": "5.6.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "mtl-2.3.1-bbaa",
+        "splitmix-0.1.3.2-827afa6908d23cfa11ef2c25270524559fc795768e6d201a04b436e64bc775cf"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "random",
+      "nixExpression": "random-1.2.1.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-6cgZJqfR5AMo9kX3NZKzHvycYxWJZpp/EwaHucwwUdw=",
+        "url": "https://hackage.haskell.org/package/random-1.2.1.3/random-1.2.1.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+      "version": "1.2.1.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "4a6e248dec08",
+      "flags": {
+        "slow": false,
+        "template-haskell": true
+      },
+      "instantiatedWith": {},
+      "name": "reflection",
+      "nixExpression": "reflection-2.1.9-4a6e248dec08.nix",
+      "sdist": {
+        "sha256": "sha256-xqfV5BrQ7hoFxmCs9P00sh84Mw7sFl0ka3//s5jln7M=",
+        "url": "https://hackage.haskell.org/package/reflection-2.1.9/reflection-2.1.9.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "reflection-2.1.9-edda9e8996e64357391cbd30996d7671ef2e964ce0e6ef40b104136cf1587fb5",
+      "version": "2.1.9"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "regex-base",
+      "nixExpression": "regex-base-0.94.0.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-6Mot7lmMeQ3RwcQ1m90eSV2biB9aofU5wi8N1VY3R78=",
+        "url": "https://hackage.haskell.org/package/regex-base-0.94.0.3/regex-base-0.94.0.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "regex-base-0.94.0.3-22507ddb3d8daa0c62e607b66128946c99928dcdbaf621ff7f9f389396e48dc8",
+      "version": "0.94.0.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "regex-base-0.94.0.3-22507ddb3d8daa0c62e607b66128946c99928dcdbaf621ff7f9f389396e48dc8"
+      ],
+      "exeDepends": [],
+      "flagHash": "247a6f187d23",
+      "flags": {
+        "_regex-posix-clib": false
+      },
+      "instantiatedWith": {},
+      "name": "regex-posix",
+      "nixExpression": "regex-posix-0.96.0.2-247a6f187d23.nix",
+      "sdist": {
+        "sha256": "sha256-flcEYMNcXe7FTRukYwXdtGecfUquhPYx3Qxh2q6qgVA=",
+        "url": "https://hackage.haskell.org/package/regex-posix-0.96.0.2/regex-posix-0.96.0.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "regex-posix-0.96.0.2-7f6ea2085a56c1dd97fa9f8fc3b6233e68e64cda09e911a732681bb59e0826ca",
+      "version": "0.96.0.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "exceptions-0.10.10-5eff",
+        "mtl-2.3.1-bbaa",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "transformers-0.6.1.2-7ba4",
+        "unliftio-core-0.2.1.0-c3762c7bcfc85af21bc3466cbd3889fc0365f50ec0486ed79428520edde27d50"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "resourcet",
+      "nixExpression": "resourcet-1.3.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-7GAXhe5CogHzKtsgW4aFyYPxh1exvTPS6AbVceD5mWs=",
+        "url": "https://hackage.haskell.org/package/resourcet-1.3.0/resourcet-1.3.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+      "version": "1.3.0"
+    },
+    {
+      "component": null,
+      "depends": [],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "rts",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "rts-1.0.2",
+      "version": "1.0.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "safe",
+      "nixExpression": "safe-0.3.21-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-LIH+pCu+eexIh3QEPB7FTzDvugWd+aTzaBzoPYUAfwE=",
+        "url": "https://hackage.haskell.org/package/safe-0.3.21/safe-0.3.21.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "safe-0.3.21-dded9b2f5be1a4ecc63d63ba4b8ca5744feeec9f41a9ef2a1f2c6bd6fecc5cbd",
+      "version": "0.3.21"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "exceptions-0.10.10-5eff",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "safe-exceptions",
+      "nixExpression": "safe-exceptions-0.1.7.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-PFHY1QybYP+L+U+UL9kuO+qeYsWvp3jfyfcHt52kHvY=",
+        "url": "https://hackage.haskell.org/package/safe-exceptions-0.1.7.4/safe-exceptions-0.1.7.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "safe-exceptions-0.1.7.4-90a56f2bd1a4ab8f65fabd977ace564ee86261e4bef2a4caa4de52630c695ea1",
+      "version": "0.1.7.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "text-2.1.3-7fb8",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "say",
+      "nixExpression": "say-0.1.0.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-9jllb8IZJcRfP1V2m5+3qQaZ6UM3anJeIVpd7qRzs+Q=",
+        "url": "https://hackage.haskell.org/package/say-0.1.0.1/say-0.1.0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+      "version": "0.1.0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "containers-0.7-fae3",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "integer-logarithms-1.0.5-a44b24f287fbaa6ad8cfa853c5336b0b0f800cf85788e827f8c086d10255d33d",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "template-haskell-2.23.0.0-69f2",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "bd5eda575750",
+      "flags": {
+        "integer-simple": false
+      },
+      "instantiatedWith": {},
+      "name": "scientific",
+      "nixExpression": "scientific-0.3.8.1-bd5eda575750.nix",
+      "sdist": {
+        "sha256": "sha256-rTeBvhSd/Hk25i65w6143tDpmFtNrhbS9i2bqVfM3P4=",
+        "url": "https://hackage.haskell.org/package/scientific-0.3.8.1/scientific-0.3.8.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "scientific-0.3.8.1-82d89bb329d6f01736a4a15b30c9b1f2d679b4e146cded9b8770b23e89f858cb",
+      "version": "0.3.8.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "StateVar-1.2.2-a98c63690993a5112d09fb81072f05584ec294570f2c111421301ab1ad323ebf",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "exceptions-0.10.10-5eff",
+        "linear-1.23.3-9cc10829e3f4a84a4a825b1c6240c22b17d48350be3e2c28f6ce5fb80795e4fc",
+        "text-2.1.3-7fb8",
+        "transformers-0.6.1.2-7ba4",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "b1a067d5ba7a",
+      "flags": {
+        "examples": false,
+        "no-linear": false,
+        "opengl-example": false,
+        "pkgconfig": true,
+        "recent-ish": true
+      },
+      "instantiatedWith": {},
+      "name": "sdl2",
+      "nixExpression": "sdl2-2.5.5.1-b1a067d5ba7a.nix",
+      "sdist": {
+        "sha256": "sha256-JbPiQQEpwWws6lYTcxkgb6G3kt7GY08Hp+pNkDH/wMw=",
+        "url": "https://hackage.haskell.org/package/sdl2-2.5.5.1/sdl2-2.5.5.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+      "version": "2.5.5.1"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "exceptions-0.10.10-5eff",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "semaphore-compat",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "semaphore-compat-1.0.0-9f25",
+      "version": "1.0.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "indexed-traversable-instances-0.1.2-c744d0bccd1adafca8817683b833e1bd2c31bdef6e8db9200ad3ba663f064ece",
+        "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "these-1.2.1-d5d182d40000ea96685bbe22329416a1958b6d0b22cf1fbd4fead79e5d0701a2",
+        "transformers-0.6.1.2-7ba4",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "2f9706810bb8",
+      "flags": {
+        "semigroupoids": true
+      },
+      "instantiatedWith": {},
+      "name": "semialign",
+      "nixExpression": "semialign-1.3.1-2f9706810bb8.nix",
+      "sdist": {
+        "sha256": "sha256-Zuh7wlT/7C7pCL9iXELTtzYyONarHPuok0u+51kMnfc=",
+        "url": "https://hackage.haskell.org/package/semialign-1.3.1/semialign-1.3.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "semialign-1.3.1-675860d62df082799842b2277d12343cc6fdbba42b631e6c96aada650dbf65e0",
+      "version": "1.3.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "bifunctors-5.6.3-3d4817279c2beda5e94f460b7b86dbba31798a99fcc3248fbd471e2b11d9586b",
+        "comonad-5.0.10-d93e840bab88591769f1181777bb3cd48f040f132b3a405e22c0abe12efe266b",
+        "containers-0.7-fae3",
+        "contravariant-1.5.6-5e538eb5b630119abbe1f878f1babe4be86d1a3ef1f2fde93a84a560e131b91b",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4",
+        "transformers-compat-0.7.2-a9662f369a1b8860d619751a94415da4d7b539fd46b01e5036498f7de120e8df",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d"
+      ],
+      "exeDepends": [],
+      "flagHash": "860d37618d3c",
+      "flags": {
+        "comonad": true,
+        "containers": true,
+        "contravariant": true,
+        "tagged": true,
+        "unordered-containers": true
+      },
+      "instantiatedWith": {},
+      "name": "semigroupoids",
+      "nixExpression": "semigroupoids-6.0.2-860d37618d3c.nix",
+      "sdist": {
+        "sha256": "sha256-5IJY5JVCJF72xY1/QZqD0dGrkbAT2Sw7XIx8BI2qoS4=",
+        "url": "https://hackage.haskell.org/package/semigroupoids-6.0.2/semigroupoids-6.0.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "semigroupoids-6.0.2-773c0452a5b37ffb2f0c3cc7e53f0d1510c9c92e28f5337c12514765150eb14b",
+      "version": "6.0.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779"
+      ],
+      "exeDepends": [],
+      "flagHash": "7566220d73ea",
+      "flags": {
+        "newtype-unsafe": true
+      },
+      "instantiatedWith": {},
+      "name": "some",
+      "nixExpression": "some-1.0.6-7566220d73ea.nix",
+      "sdist": {
+        "sha256": "sha256-96YGrV30oHRZmGNk99c562U0lfu+HXFYWC+ymkWEv7k=",
+        "url": "https://hackage.haskell.org/package/some-1.0.6/some-1.0.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "some-1.0.6-6f7dc8ad2f18daa0907d2f63529b5ef63f89b016b7d964148b2dbbd8835e645f",
+      "version": "1.0.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779"
+      ],
+      "exeDepends": [],
+      "flagHash": "5cf7ff344848",
+      "flags": {
+        "optimised-mixer": false
+      },
+      "instantiatedWith": {},
+      "name": "splitmix",
+      "nixExpression": "splitmix-0.1.3.2-5cf7ff344848.nix",
+      "sdist": {
+        "sha256": "sha256-ph1OizD1oWUm19MRcbZ0rnkk0iB/N4Bg0TNjvYeU3ow=",
+        "url": "https://hackage.haskell.org/package/splitmix-0.1.3.2/splitmix-0.1.3.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "splitmix-0.1.3.2-827afa6908d23cfa11ef2c25270524559fc795768e6d201a04b436e64bc775cf",
+      "version": "0.1.3.2"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "stm",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "stm-2.5.3.1-bcab",
+      "version": "2.5.3.1"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "storable-complex",
+      "nixExpression": "storable-complex-0.2.3.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-mvSZsrGbLxc/l9s3+EOTjv0sWcMCheQ2Vkrv0qpb3Do=",
+        "url": "https://hackage.haskell.org/package/storable-complex-0.2.3.0/storable-complex-0.2.3.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "storable-complex-0.2.3.0-d2f29aa625dc0d7511c43e1c8c7232848d03186cf0d093916f6259ac4fc57f47",
+      "version": "0.2.3.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "assoc-1.1.1-b4b4476dbd911d8ed6957f91ec36bcfda2da70350a521d51cc11166653b7306b",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "text-2.1.3-7fb8",
+        "these-1.2.1-d5d182d40000ea96685bbe22329416a1958b6d0b22cf1fbd4fead79e5d0701a2",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "strict",
+      "nixExpression": "strict-0.5.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-d3GSgMKoYxLnSCJ7+nMu6q4OffSNV6zDwuW3sHr+L4s=",
+        "url": "https://hackage.haskell.org/package/strict-0.5.1/strict-0.5.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "strict-0.5.1-02f49fe300ab40409c7ab6cd01e7cf16c902da8b3cf49917827d3da686cae3af",
+      "version": "0.5.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "syb",
+      "nixExpression": "syb-0.7.2.4-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-7HweiCLWKrkQOGNhzc7kCiKibNNEw0dB+t2YIwIpHmA=",
+        "url": "https://hackage.haskell.org/package/syb-0.7.2.4/syb-0.7.2.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "syb-0.7.2.4-b69ccf5528b35462644adcac7b6f7a0137dd261e1ccfd92473cbbf3b805bfb0a",
+      "version": "0.7.2.4"
+    },
+    {
+      "component": null,
+      "depends": [],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "system-cxx-std-lib",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "system-cxx-std-lib-1.0",
+      "version": "1.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "template-haskell-2.23.0.0-69f2",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "671b6da1c95e",
+      "flags": {
+        "deepseq": true,
+        "transformers": true
+      },
+      "instantiatedWith": {},
+      "name": "tagged",
+      "nixExpression": "tagged-0.8.9-671b6da1c95e.nix",
+      "sdist": {
+        "sha256": "sha256-barYjrtBS6alVtKJjSy+dlDkJ2AQ46bu2Tna9UuVZ4Q=",
+        "url": "https://hackage.haskell.org/package/tagged-0.8.9/tagged-0.8.9.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "tagged-0.8.9-94cbe1dc2df80ea474fb04f88a42e3beb18fba5fef84a298eb4e343194e38905",
+      "version": "0.8.9"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-boot-th-9.12.3-430d",
+        "ghc-internal-9.1203.0-81dd"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "template-haskell",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "template-haskell-2.23.0.0-69f2",
+      "version": "2.23.0.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "directory-1.3.9.0-e6d0",
+        "exceptions-0.10.10-5eff",
+        "filepath-1.5.4.0-26c7",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "transformers-0.6.1.2-7ba4",
+        "unix-2.8.7.0-3f63"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "temporary",
+      "nixExpression": "temporary-1.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-jEQpk2lLX/yoI86GSvlb0oQftSZO5RHGHPSMxx2HmJA=",
+        "url": "https://hackage.haskell.org/package/temporary-1.3/temporary-1.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "temporary-1.3-353773f44a2c2e960c2e82595d59e33a0ad24f0b4e805a017df37ac1154a218a",
+      "version": "1.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "ansi-terminal-1.1.5-b35a94aad3bbe6ba05d52d50e0de1ff82636fb844bec27df19cb090b37e5ee1f",
+        "ansi-wl-pprint-1.0.2-7bcdd494ff343d3b81b17685b2949c3afe877c72173afa0fbed5e5dcbb6aeb9f",
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "hostname-1.0-3832e036bb52b9e80f64f3cee9979ad31c7cd50f100f102f6eb0f9763fc059d6",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "regex-posix-0.96.0.2-7f6ea2085a56c1dd97fa9f8fc3b6233e68e64cda09e911a732681bb59e0826ca",
+        "time-1.14-838e",
+        "xml-1.3.14-a80f10db0b75079c9ef84413ef5eca951eb002e67c498ab83cceba775f920073"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "test-framework",
+      "nixExpression": "test-framework-0.8.2.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-MQp4bJAMOp6OodikRwifXBHYswKNIhgqI7NL9uHHxV4=",
+        "url": "https://hackage.haskell.org/package/test-framework-0.8.2.3/test-framework-0.8.2.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "test-framework-0.8.2.3-c0de0bd50629b73386da8247ebfcbeac597ea155d557a0df4cb00bb154f24088",
+      "version": "0.8.2.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "QuickCheck-2.15.0.1-0f16afe4440983f4220195f3d67d3a27d9461e94ce2a1afc2a54c5678ea6d348",
+        "base-4.21.1.0-3db1",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "test-framework-0.8.2.3-c0de0bd50629b73386da8247ebfcbeac597ea155d557a0df4cb00bb154f24088"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "test-framework-quickcheck2",
+      "nixExpression": "test-framework-quickcheck2-0.3.0.7-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-fn0MTr9Lkh/jUCDiUbekLFmnvkCk/4wXCuZtOmad95U=",
+        "url": "https://hackage.haskell.org/package/test-framework-quickcheck2-0.3.0.7/test-framework-quickcheck2-0.3.0.7.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "test-framework-quickcheck2-0.3.0.7-310e625ef74473e9156d9a64379bb8068bdc4f7783260db4b87898e2905bee73",
+      "version": "0.3.0.7"
+    },
+    {
+      "component": null,
+      "depends": [
+        "array-0.5.8.0-e083",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "text",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "text-2.1.3-7fb8",
+      "version": "2.1.3"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "integer-conversion-0.1.1-bfc1aefcb55154b61a0f16dd899384b01175659dd7d3a4912ea1aefc800d6d42",
+        "text-2.1.3-7fb8",
+        "time-1.14-838e",
+        "time-compat-1.9.9-64bf54753d0f49aac8bec2a639b9c0d79a95ea7df4261600efd3a977a0edfc78"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "text-iso8601",
+      "nixExpression": "text-iso8601-0.1.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-nerSt87q5A/g/AYL1UeVwy6ZJsnRrrro+bmmIfuoggI=",
+        "url": "https://hackage.haskell.org/package/text-iso8601-0.1.1/text-iso8601-0.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "text-iso8601-0.1.1-85a1fa660200c73dcfbcb6d83ce7ae15a1f00b9d075f80a3b067ed0bdf90d940",
+      "version": "0.1.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "ghc-prim-0.13.0-8d27",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "template-haskell-2.23.0.0-69f2",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "3fde2695dbc3",
+      "flags": {
+        "asserts": false
+      },
+      "instantiatedWith": {},
+      "name": "text-short",
+      "nixExpression": "text-short-0.1.6.1-3fde2695dbc3.nix",
+      "sdist": {
+        "sha256": "sha256-g2afQCNUJ0+83HUSZEOvczJnuVXkUfcsDG2Gro2odBY=",
+        "url": "https://hackage.haskell.org/package/text-short-0.1.6.1/text-short-0.1.6.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "text-short-0.1.6.1-145202ad323a5e458384c65124c89a162d66d099c28621596635ec5d28c52438",
+      "version": "0.1.6.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-abstraction",
+      "nixExpression": "th-abstraction-0.7.2.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-lGZUvNjqLf99AFgGGGGoyJi+mt3yDJLTz6U7Z55zdiI=",
+        "url": "https://hackage.haskell.org/package/th-abstraction-0.7.2.0/th-abstraction-0.7.2.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+      "version": "0.7.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-compat",
+      "nixExpression": "th-compat-0.1.7-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-nibxIjDTiuVtz5T4wTl5ncO3N280NNNc50hHoKJP1f8=",
+        "url": "https://hackage.haskell.org/package/th-compat-0.1.7/th-compat-0.1.7.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-compat-0.1.7-f77898e30b62de18a574114ed9bf0ae139135041a662c7537776d2ce44491eb6",
+      "version": "0.1.7"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "ghc-prim-0.13.0-8d27",
+        "mtl-2.3.1-bbaa",
+        "ordered-containers-0.2.4-1c02c3a07c6943d262640d9414af095aff3fdce1fc99e5a2cea066c357976678",
+        "syb-0.7.2.4-b69ccf5528b35462644adcac7b6f7a0137dd261e1ccfd92473cbbf3b805bfb0a",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837",
+        "th-compat-0.1.7-f77898e30b62de18a574114ed9bf0ae139135041a662c7537776d2ce44491eb6",
+        "th-orphans-0.13.17-858402c02caaa3ad2a7a6ecdab44f2c5718805816335557406567df6b4163791",
+        "transformers-compat-0.7.2-a9662f369a1b8860d619751a94415da4d7b539fd46b01e5036498f7de120e8df"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-desugar",
+      "nixExpression": "th-desugar-1.19-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-e5upUwRhm2m3y4nSi9bs7qhHC3NeM77JapDPrJdzUNE=",
+        "url": "https://hackage.haskell.org/package/th-desugar-1.19/th-desugar-1.19.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-desugar-1.19-ed3dd5f3018cae962b690357455a9adea9ddad2c0c4a4352bd2a4f468133d114",
+      "version": "1.19"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "syb-0.7.2.4-b69ccf5528b35462644adcac7b6f7a0137dd261e1ccfd92473cbbf3b805bfb0a",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-expand-syns",
+      "nixExpression": "th-expand-syns-0.4.12.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-GOGZZzKcifN2z8nsBL14cYVM4McPgDoa8VUyvgDG7w8=",
+        "url": "https://hackage.haskell.org/package/th-expand-syns-0.4.12.0/th-expand-syns-0.4.12.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-expand-syns-0.4.12.0-5355fc13bb556a758a3ae7023163ad2bf2dc0f9e20c403204c0854a4ec35582f",
+      "version": "0.4.12.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "template-haskell-2.23.0.0-69f2",
+        "th-abstraction-0.7.2.0-bc4576a3e7583bb7434fa72a5be04644a26d73e8b2161f6133063687dd289837"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-lift",
+      "nixExpression": "th-lift-0.8.7-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-3RV8YmywsPpxraw2kDBa6vzPUDWD/OOHYoshD63GmAY=",
+        "url": "https://hackage.haskell.org/package/th-lift-0.8.7/th-lift-0.8.7.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-lift-0.8.7-bde7407aec91937d59f1efae05fc33b62523867bef949a16c722dc96219e738c",
+      "version": "0.8.7"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "mtl-2.3.1-bbaa",
+        "template-haskell-2.23.0.0-69f2",
+        "th-compat-0.1.7-f77898e30b62de18a574114ed9bf0ae139135041a662c7537776d2ce44491eb6",
+        "th-lift-0.8.7-bde7407aec91937d59f1efae05fc33b62523867bef949a16c722dc96219e738c",
+        "th-reify-many-0.1.10-9a80f5e593da650482a56f3350430c3565a0f4eb993c316e93ee95ca7b9f88f8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-orphans",
+      "nixExpression": "th-orphans-0.13.17-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-nGf7SEyfHn92HtfeRT9zwIfExGEj2b9BqQOBVqpekGI=",
+        "url": "https://hackage.haskell.org/package/th-orphans-0.13.17/th-orphans-0.13.17.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-orphans-0.13.17-858402c02caaa3ad2a7a6ecdab44f2c5718805816335557406567df6b4163791",
+      "version": "0.13.17"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "mtl-2.3.1-bbaa",
+        "safe-0.3.21-dded9b2f5be1a4ecc63d63ba4b8ca5744feeec9f41a9ef2a1f2c6bd6fecc5cbd",
+        "template-haskell-2.23.0.0-69f2",
+        "th-expand-syns-0.4.12.0-5355fc13bb556a758a3ae7023163ad2bf2dc0f9e20c403204c0854a4ec35582f"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "th-reify-many",
+      "nixExpression": "th-reify-many-0.1.10-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-nSUOYSQvL7iH3tydKMAUGDL/JW5jvrwr9av/gQN75KU=",
+        "url": "https://hackage.haskell.org/package/th-reify-many-0.1.10/th-reify-many-0.1.10.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "th-reify-many-0.1.10-9a80f5e593da650482a56f3350430c3565a0f4eb993c316e93ee95ca7b9f88f8",
+      "version": "0.1.10"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "assoc-1.1.1-b4b4476dbd911d8ed6957f91ec36bcfda2da70350a521d51cc11166653b7306b",
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "these",
+      "nixExpression": "these-1.2.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-F9bZMzZe2r+AGhaELBQDvdN8xTAPqi/MqYDezasi5N4=",
+        "url": "https://hackage.haskell.org/package/these-1.2.1/these-1.2.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "these-1.2.1-d5d182d40000ea96685bbe22329416a1958b6d0b22cf1fbd4fead79e5d0701a2",
+      "version": "1.2.1"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "time",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "time-1.14-838e",
+      "version": "1.14"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "template-haskell-2.23.0.0-69f2",
+        "time-1.14-838e"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "time-compat",
+      "nixExpression": "time-compat-1.9.9-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-kPrd7VPPnBWFXuv4CelTavj4XQDjK4L3yLUG0vrffCU=",
+        "url": "https://hackage.haskell.org/package/time-compat-1.9.9/time-compat-1.9.9.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "time-compat-1.9.9-64bf54753d0f49aac8bec2a639b9c0d79a95ea7df4261600efd3a977a0edfc78",
+      "version": "1.9.9"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "transformers",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "transformers-0.6.1.2-7ba4",
+      "version": "0.6.1.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "stm-2.5.3.1-bcab",
+        "transformers-0.6.1.2-7ba4",
+        "transformers-compat-0.7.2-a9662f369a1b8860d619751a94415da4d7b539fd46b01e5036498f7de120e8df"
+      ],
+      "exeDepends": [],
+      "flagHash": "09a24021305a",
+      "flags": {
+        "orphaninstances": true
+      },
+      "instantiatedWith": {},
+      "name": "transformers-base",
+      "nixExpression": "transformers-base-0.4.6.1-09a24021305a.nix",
+      "sdist": {
+        "sha256": "sha256-tD3js7nWWNUE6KAwk1ZgLdxTyNrT/bvDNZq8tUObQdg=",
+        "url": "https://hackage.haskell.org/package/transformers-base-0.4.6.1/transformers-base-0.4.6.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "transformers-base-0.4.6.1-887f8d26bf59c1a38a3bfe714b913928494c63b7042f46738f919c6088489621",
+      "version": "0.4.6.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "aab8b4cebb9b",
+      "flags": {
+        "five": false,
+        "five-three": true,
+        "four": false,
+        "generic-deriving": true,
+        "mtl": true,
+        "three": false,
+        "two": false
+      },
+      "instantiatedWith": {},
+      "name": "transformers-compat",
+      "nixExpression": "transformers-compat-0.7.2-aab8b4cebb9b.nix",
+      "sdist": {
+        "sha256": "sha256-tixzBMnzy8lGPQc5qoXLlInyF+oJK51iXUF1FPvMnWo=",
+        "url": "https://hackage.haskell.org/package/transformers-compat-0.7.2/transformers-compat-0.7.2.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "transformers-compat-0.7.2-a9662f369a1b8860d619751a94415da4d7b539fd46b01e5036498f7de120e8df",
+      "version": "0.7.2"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "async-2.2.6-cd6d5482588e1d552e718fb9e55bca91b0c6e2d4b28e1b976c01e9e043f26dd6",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "process-1.6.26.1-b639",
+        "stm-2.5.3.1-bcab",
+        "text-2.1.3-7fb8",
+        "transformers-0.6.1.2-7ba4",
+        "unliftio-core-0.2.1.0-c3762c7bcfc85af21bc3466cbd3889fc0365f50ec0486ed79428520edde27d50"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "typed-process",
+      "nixExpression": "typed-process-0.2.13.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-lACWYBO1Qd8uVKyNV8OmcPwoveK+h3Z86Y8Tu+KqQ6A=",
+        "url": "https://hackage.haskell.org/package/typed-process-0.2.13.0/typed-process-0.2.13.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "typed-process-0.2.13.0-9db9c16b3d7e96ee95379576d528458cfe45d68a3c052c41d80be99568743447",
+      "version": "0.2.13.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "atomic-primops-0.8.8-50b97445a017209a0c0c4854a5069857413c41016734806fa7211010f8e2cabc",
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da"
+      ],
+      "exeDepends": [],
+      "flagHash": "06007a3bdc44",
+      "flags": {
+        "compare-benchmarks": false
+      },
+      "instantiatedWith": {},
+      "name": "unagi-chan",
+      "nixExpression": "unagi-chan-0.4.1.4-06007a3bdc44.nix",
+      "sdist": {
+        "sha256": "sha256-2db0qwfe+OhKlCuyN5GDCmH6+JFmy3GFo7L5fLRRKLU=",
+        "url": "https://hackage.haskell.org/package/unagi-chan-0.4.1.4/unagi-chan-0.4.1.4.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "unagi-chan-0.4.1.4-f6a37424c861e4791faed8187beeb49c150663896d7eee714422913dd989db8b",
+      "version": "0.4.1.4"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "containers-0.7-fae3",
+        "data-fix-0.3.4-e2e0b0adc6f56c0756716226def96709a2d5297faa8eac80bf048275c59919a7",
+        "logict-0.8.2.0-3c057ea68c3f6cf8732e0e136c1a9553869aeb49e9d44399db33a83fe9eb04b9",
+        "mtl-2.3.1-bbaa"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "unification-fd",
+      "nixExpression": "unification-fd-0.12.0.3-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-xT5W3Cmm9Pe5EHrjIc0ch9G9LUWltWkXReQObgvMQV4=",
+        "url": "https://hackage.haskell.org/package/unification-fd-0.12.0.3/unification-fd-0.12.0.3.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "unification-fd-0.12.0.3-0843699a99a4182df7325163c60fd9d0fe4d07f5d5c8f228d8c6aa3fee8d4e5d",
+      "version": "0.12.0.3"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "filepath-1.5.4.0-26c7",
+        "os-string-2.0.8-ab1f",
+        "time-1.14-838e"
+      ],
+      "exeDepends": [],
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "unix",
+      "source": "ghc-boot",
+      "style": "global",
+      "unitId": "unix-2.8.7.0-3f63",
+      "version": "2.8.7.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "async-2.2.6-cd6d5482588e1d552e718fb9e55bca91b0c6e2d4b28e1b976c01e9e043f26dd6",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "directory-1.3.9.0-e6d0",
+        "filepath-1.5.4.0-26c7",
+        "process-1.6.26.1-b639",
+        "safe-exceptions-0.1.7.4-90a56f2bd1a4ab8f65fabd977ace564ee86261e4bef2a4caa4de52630c695ea1",
+        "stm-2.5.3.1-bcab",
+        "time-1.14-838e",
+        "transformers-0.6.1.2-7ba4",
+        "unix-2.8.7.0-3f63",
+        "unliftio-core-0.2.1.0-c3762c7bcfc85af21bc3466cbd3889fc0365f50ec0486ed79428520edde27d50"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "unliftio",
+      "nixExpression": "unliftio-0.2.25.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-O/xvjeppZsLAbfg+bT9IG713Ux9YuAScRnOKrZJoM24=",
+        "url": "https://hackage.haskell.org/package/unliftio-0.2.25.1/unliftio-0.2.25.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+      "version": "0.2.25.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "transformers-0.6.1.2-7ba4"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "unliftio-core",
+      "nixExpression": "unliftio-core-0.2.1.0-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-mThMuo1W2dYbheOKMTqT6823i+ZWY2fwkw71gFl/4+M=",
+        "url": "https://hackage.haskell.org/package/unliftio-core-0.2.1.0/unliftio-core-0.2.1.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "unliftio-core-0.2.1.0-c3762c7bcfc85af21bc3466cbd3889fc0365f50ec0486ed79428520edde27d50",
+      "version": "0.2.1.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "template-haskell-2.23.0.0-69f2"
+      ],
+      "exeDepends": [],
+      "flagHash": "8b750780311a",
+      "flags": {
+        "debug": false
+      },
+      "instantiatedWith": {},
+      "name": "unordered-containers",
+      "nixExpression": "unordered-containers-0.2.20.1-8b750780311a.nix",
+      "sdist": {
+        "sha256": "sha256-cIpgUT1tph4JtguaSGEGr3A6iJtbQ0cqJ8O2C/NSRqs=",
+        "url": "https://hackage.haskell.org/package/unordered-containers-0.2.20.1/unordered-containers-0.2.20.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+      "version": "0.2.20.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "binary-0.8.9.3-e44a",
+        "bytestring-0.12.2.0-9608",
+        "deepseq-1.5.1.0-1779",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+        "template-haskell-2.23.0.0-69f2",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "uuid-types",
+      "nixExpression": "uuid-types-1.0.6-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-fg3ZU0g9b9PKSbyu1rEfnjwnhyE0ebJYHgd0eDa4NX4=",
+        "url": "https://hackage.haskell.org/package/uuid-types-1.0.6/uuid-types-1.0.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "uuid-types-1.0.6-ec4f8aa03e46f400b9c4002302646488fd15af497fe65eff4afa96a8bd590e7c",
+      "version": "1.0.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "deepseq-1.5.1.0-1779",
+        "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+        "vector-stream-0.1.0.1-11439ae45b759dfd58b714055a2be2fb8f832e1a8257870c308167541ada2206"
+      ],
+      "exeDepends": [],
+      "flagHash": "52d437f7c9b9",
+      "flags": {
+        "boundschecks": true,
+        "internalchecks": false,
+        "unsafechecks": false,
+        "wall": false
+      },
+      "instantiatedWith": {},
+      "name": "vector",
+      "nixExpression": "vector-0.13.2.0-52d437f7c9b9.nix",
+      "sdist": {
+        "sha256": "sha256-KPIDx4bL+Kxtw/6jN47DbzQXPVBftKHdYPyEGK2RxCM=",
+        "url": "https://hackage.haskell.org/package/vector-0.13.2.0/vector-0.13.2.0.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+      "version": "0.13.2.0"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "ghc-prim-0.13.0-8d27"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "vector-stream",
+      "nixExpression": "vector-stream-0.1.0.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-0PUHM0vepUMaLwf1Jal/KedlIsMiEPXebVorTx1Cv3w=",
+        "url": "https://hackage.haskell.org/package/vector-stream-0.1.0.1/vector-stream-0.1.0.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "vector-stream-0.1.0.1-11439ae45b759dfd58b714055a2be2fb8f832e1a8257870c308167541ada2206",
+      "version": "0.1.0.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "transformers-0.6.1.2-7ba4",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "d5bc2eebde76",
+      "flags": {
+        "darwin-lib-dirs": true,
+        "generic-instances": false,
+        "safe-foreign-calls": false,
+        "trace-calls": false
+      },
+      "instantiatedWith": {},
+      "name": "vulkan",
+      "nixExpression": "vulkan-3.26.6-d5bc2eebde76.nix",
+      "sdist": {
+        "sha256": "sha256-X8vn5qSj2V66QmrtSoPv0D1tA1URkP6WaETVZbw6Kh4=",
+        "url": "https://hackage.haskell.org/package/vulkan-3.26.6/vulkan-3.26.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+      "version": "3.26.6"
+    },
+    {
+      "component": null,
+      "depends": [
+        "Cabal-3.14.2.0-8f4b",
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "cabal-doctest-1.0.12-6e0332e713f164bf36e32a0ccbf687aea4a9046d276f7ec95e2b6198b80d39cb",
+        "containers-0.7-fae3",
+        "dependent-map-0.4.0.1-496d76a47da63bc482151cca85d1d9c9cf4285a2d9390887fe3092689960bb0f",
+        "dependent-sum-0.7.2.0-a8ab3cff18544b75bb7521bb521ee6bce6bb323bc26a891d9c531c8dd218c5af",
+        "extra-1.8.1-96a84a27572a840691578a59f0551260b9c48faab704c4dcf8abca7454b905e2",
+        "file-embed-0.0.16.0-541662c097af174ab0a3943e57bec33c0d139b318efffd02cc43cf55ebc2046f",
+        "filepath-1.5.4.0-26c7",
+        "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+        "template-haskell-2.23.0.0-69f2",
+        "temporary-1.3-353773f44a2c2e960c2e82595d59e33a0ad24f0b4e805a017df37ac1154a218a",
+        "text-2.1.3-7fb8",
+        "transformers-0.6.1.2-7ba4",
+        "typed-process-0.2.13.0-9db9c16b3d7e96ee95379576d528458cfe45d68a3c052c41d80be99568743447",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+        "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "vulkan-utils",
+      "nixExpression": "vulkan-utils-0.5.10.6-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-LYPtVVdiURUyW4YOy7aC78b9VeMTCZ3Fh/1QwG9+KXc=",
+        "url": "https://hackage.haskell.org/package/vulkan-utils-0.5.10.6/vulkan-utils-0.5.10.6.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72",
+      "version": "0.5.10.6"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "wherefrom-compat",
+      "nixExpression": "wherefrom-compat-0.1.1.1-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-wePiLpcwpoOn+8RQtZRNl9w0ZQr4qMcgABcNVsqes4g=",
+        "url": "https://hackage.haskell.org/package/wherefrom-compat-0.1.1.1/wherefrom-compat-0.1.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "wherefrom-compat-0.1.1.1-51b48fe14130479a06a83fe7a5345a9983f583bcf8bf609e6bde6506a37427b7",
+      "version": "0.1.1.1"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "base-orphans-0.9.4-68a425df3691bbe0924ca8befecf0f34aa709a9e328ff299634937c1d742c22b",
+        "containers-0.7-fae3",
+        "hashable-1.5.1.0-947ea589f2548f6663054274a50797466eee7f9ce3b0e51b1d715ccbe1f911ac",
+        "indexed-traversable-0.1.4-012319f0198834b5ee47e69892df378d994bb2bf714b8a3066d01e686dd60d13",
+        "indexed-traversable-instances-0.1.2-c744d0bccd1adafca8817683b833e1bd2c31bdef6e8db9200ad3ba663f064ece",
+        "transformers-0.6.1.2-7ba4",
+        "unordered-containers-0.2.20.1-6ee78c133f4da560864f72868fcb72a8607c223f74869c215a999cc808e0278d",
+        "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "witherable",
+      "nixExpression": "witherable-0.5-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-SENMweRlsTy8ATOpDD7A2CfJO3fOlYB/4KOLZfSRjNE=",
+        "url": "https://hackage.haskell.org/package/witherable-0.5/witherable-0.5.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "witherable-0.5-dfbbfe0cb9dd03e9e3b06b39fdc275d53821ef20c2bbfc358ece15ecf78d835f",
+      "version": "0.5"
+    },
+    {
+      "component": null,
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608",
+        "text-2.1.3-7fb8"
+      ],
+      "exeDepends": [],
+      "flagHash": "6e46dd10defc",
+      "flags": {},
+      "instantiatedWith": {},
+      "name": "xml",
+      "nixExpression": "xml-1.3.14-6e46dd10defc.nix",
+      "sdist": {
+        "sha256": "sha256-MtGhqfIaWRdthGl/lq46E6AZhCDj5PHEirurfSQlAT0=",
+        "url": "https://hackage.haskell.org/package/xml-1.3.14/xml-1.3.14.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "xml-1.3.14-a80f10db0b75079c9ef84413ef5eca951eb002e67c498ab83cceba775f920073",
+      "version": "1.3.14"
+    },
+    {
+      "component": "lib",
+      "depends": [
+        "base-4.21.1.0-3db1",
+        "bytestring-0.12.2.0-9608"
+      ],
+      "exeDepends": [
+        "hsc2hs-0.68.10-e-hsc2hs-c7cf71a973174d834360a45a212a3204b868ceadc564b852cbd0c7521dc9d0c4"
+      ],
+      "flagHash": "e9c2ae3aaed2",
+      "flags": {
+        "bundled-c-zlib": false,
+        "non-blocking-ffi": true,
+        "pkg-config": false
+      },
+      "instantiatedWith": {},
+      "name": "zlib",
+      "nixExpression": "zlib-0.7.1.1-e9c2ae3aaed2.nix",
+      "sdist": {
+        "sha256": "sha256-v5WrAe2SS+gArd6hlfulypfsafN4No9v9Ga9wpZmwcE=",
+        "url": "https://hackage.haskell.org/package/zlib-0.7.1.1/zlib-0.7.1.1.tar.gz"
+      },
+      "source": "hackage",
+      "style": "global",
+      "unitId": "zlib-0.7.1.1-4eb04db5845d15a54e31f9605fa97db0a0478980b9b17a7a261e8c1fc2d6b2dd",
+      "version": "0.7.1.1"
+    }
+  ],
+  "indexState": "2026-04-19T00:00:00Z",
+  "instantiatedUnits": [],
+  "packages": [
+    {
+      "cabalFile": "foreign-lib-standalone-hello/foreign-lib-standalone-hello.cabal",
+      "components": [
+        {
+          "dependencies": [
+            "base"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1"
+          ],
+          "externalExeDepends": [],
+          "name": "flib:hello",
+          "toolDependencies": [],
+          "unitId": "foreign-lib-standalone-hello-0.1.0.0-inplace-hello"
+        }
+      ],
+      "flags": {},
+      "name": "foreign-lib-standalone-hello",
+      "path": "foreign-lib-standalone-hello",
+      "version": "0.1.0.0"
+    },
+    {
+      "cabalFile": "haskell-build-acid/haskell-build-acid.cabal",
+      "components": [
+        {
+          "dependencies": [
+            "base",
+            "template-haskell"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1",
+            "template-haskell-2.23.0.0-69f2"
+          ],
+          "externalExeDepends": [],
+          "name": "flib:acid",
+          "toolDependencies": [],
+          "unitId": "haskell-build-acid-0.1.0.0-inplace-acid"
+        }
+      ],
+      "flags": {},
+      "name": "haskell-build-acid",
+      "path": "haskell-build-acid",
+      "version": "0.1.0.0"
+    },
+    {
+      "cabalFile": "vector-fftw/vector-fftw.cabal",
+      "components": [
+        {
+          "dependencies": [
+            "base >=4.3 && <4.21",
+            "primitive >=0.6 && <0.10",
+            "storable-complex >=0.2 && <0.3",
+            "vector >=0.9 && <0.14"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1",
+            "primitive-0.9.1.0-69d049fb65d36534cc3d22d11d7ad89dda9e4bf9ca1aa12a1cb8b4c95807d9da",
+            "storable-complex-0.2.3.0-d2f29aa625dc0d7511c43e1c8c7232848d03186cf0d093916f6259ac4fc57f47",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+          ],
+          "externalExeDepends": [],
+          "name": "lib",
+          "toolDependencies": [],
+          "unitId": "vector-fftw-0.1.4.0-inplace"
+        },
+        {
+          "dependencies": [
+            "QuickCheck",
+            "base",
+            "test-framework",
+            "test-framework-quickcheck2",
+            "vector",
+            "vector-fftw"
+          ],
+          "externalDepends": [
+            "QuickCheck-2.15.0.1-0f16afe4440983f4220195f3d67d3a27d9461e94ce2a1afc2a54c5678ea6d348",
+            "base-4.21.1.0-3db1",
+            "test-framework-0.8.2.3-c0de0bd50629b73386da8247ebfcbeac597ea155d557a0df4cb00bb154f24088",
+            "test-framework-quickcheck2-0.3.0.7-310e625ef74473e9156d9a64379bb8068bdc4f7783260db4b87898e2905bee73",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152"
+          ],
+          "externalExeDepends": [],
+          "name": "test:properties",
+          "toolDependencies": [],
+          "unitId": "vector-fftw-0.1.4.0-inplace-properties"
+        }
+      ],
+      "flags": {},
+      "name": "vector-fftw",
+      "path": "vector-fftw",
+      "version": "0.1.4.0"
+    },
+    {
+      "cabalFile": "vulkan-examples/vulkan-examples.cabal",
+      "components": [
+        {
+          "dependencies": [
+            "JuicyPixels",
+            "VulkanMemoryAllocator",
+            "autoapply >=0.4",
+            "base <5",
+            "bytestring",
+            "resourcet",
+            "safe-exceptions",
+            "say",
+            "text",
+            "transformers",
+            "vector",
+            "vulkan",
+            "vulkan-utils"
+          ],
+          "externalDepends": [
+            "JuicyPixels-3.3.9-92c9d6d9d2f096d320ac405d96f246f44ce1a506bc5ad20364d75e4119738b1e",
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "safe-exceptions-0.1.7.4-90a56f2bd1a4ab8f65fabd977ace564ee86261e4bef2a4caa4de52630c695ea1",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:compute",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-compute"
+        },
+        {
+          "dependencies": [
+            "VulkanMemoryAllocator",
+            "autoapply >=0.4",
+            "base <5",
+            "bytestring",
+            "containers",
+            "opentelemetry",
+            "resourcet >=1.2.4",
+            "say",
+            "sdl2 >=2.5.2.0",
+            "template-haskell",
+            "text",
+            "transformers",
+            "unagi-chan",
+            "unliftio",
+            "vector",
+            "vulkan",
+            "vulkan-examples",
+            "vulkan-utils >=0.3"
+          ],
+          "externalDepends": [
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "containers-0.7-fae3",
+            "opentelemetry-0.8.0-b0fe63fcb45ae655f820c6bf1c6599070a84cb4977e3684fe6b2840d5f9ac051",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+            "template-haskell-2.23.0.0-69f2",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "unagi-chan-0.4.1.4-f6a37424c861e4791faed8187beeb49c150663896d7eee714422913dd989db8b",
+            "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:hlsl",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-hlsl"
+        },
+        {
+          "dependencies": [
+            "base <5",
+            "pretty-simple >=3.3",
+            "vulkan"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1",
+            "pretty-simple-4.1.4.0-a10d74719124825df78012ff205b64ca7951f7527c659a23ee575d672c46d126",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:info",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-info"
+        },
+        {
+          "dependencies": [
+            "JuicyPixels",
+            "VulkanMemoryAllocator",
+            "autoapply >=0.4",
+            "base <5",
+            "bytestring",
+            "resourcet",
+            "safe-exceptions",
+            "say",
+            "text",
+            "transformers",
+            "vector",
+            "vulkan",
+            "vulkan-utils"
+          ],
+          "externalDepends": [
+            "JuicyPixels-3.3.9-92c9d6d9d2f096d320ac405d96f246f44ce1a506bc5ad20364d75e4119738b1e",
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "safe-exceptions-0.1.7.4-90a56f2bd1a4ab8f65fabd977ace564ee86261e4bef2a4caa4de52630c695ea1",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:offscreen",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-offscreen"
+        },
+        {
+          "dependencies": [
+            "VulkanMemoryAllocator",
+            "autoapply >=0.4",
+            "base <5",
+            "bytestring",
+            "colour",
+            "containers",
+            "derive-storable >=0.3",
+            "derive-storable-plugin >=0.2.3.3",
+            "lens",
+            "linear",
+            "nothunks >=0.1.2",
+            "opentelemetry",
+            "random",
+            "resourcet >=1.2.4",
+            "say",
+            "sdl2 >=2.5.2.0",
+            "template-haskell",
+            "text",
+            "transformers",
+            "unagi-chan",
+            "unliftio",
+            "vector",
+            "vulkan >=3.7",
+            "vulkan-examples",
+            "vulkan-utils >=0.3"
+          ],
+          "externalDepends": [
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "colour-2.3.7-e993ff3eae0f54b430e3d18e4268b9e66fe7158e76ebc13b083840a1c42edc2b",
+            "containers-0.7-fae3",
+            "derive-storable-0.3.1.0-571a4f6c2d414cb22e58978ddd05cd992ea92244fb279140b2de703f7f64d95f",
+            "derive-storable-plugin-0.2.3.7-6ea77b4129fe9f3e3b57cc1705e9692c63894eba499ba5754d982eaa86469e5a",
+            "lens-5.3.6-997fc8344ab55f5e06b1a2141995c2fea8f59481cb646c11667a9d005573a282",
+            "linear-1.23.3-9cc10829e3f4a84a4a825b1c6240c22b17d48350be3e2c28f6ce5fb80795e4fc",
+            "nothunks-0.3.1-b7b69f0d5db01c7022eead4251c95d037052dc45ca9abed25aa72c5dab26d1f5",
+            "opentelemetry-0.8.0-b0fe63fcb45ae655f820c6bf1c6599070a84cb4977e3684fe6b2840d5f9ac051",
+            "random-1.2.1.3-4b4d0f18a4b2908cbbb55bd64a9fa3b523d334d1f1fa010440d19f0767a4f5eb",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+            "template-haskell-2.23.0.0-69f2",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "unagi-chan-0.4.1.4-f6a37424c861e4791faed8187beeb49c150663896d7eee714422913dd989db8b",
+            "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:rays",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-rays"
+        },
+        {
+          "dependencies": [
+            "VulkanMemoryAllocator",
+            "autoapply >=0.4",
+            "base <5",
+            "bytestring",
+            "extra",
+            "lens",
+            "linear",
+            "resourcet >=1.2.4",
+            "say",
+            "sdl2 >=2.5.2.0",
+            "text",
+            "transformers",
+            "unliftio",
+            "vector",
+            "vulkan",
+            "vulkan-examples",
+            "vulkan-utils"
+          ],
+          "externalDepends": [
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "extra-1.8.1-96a84a27572a840691578a59f0551260b9c48faab704c4dcf8abca7454b905e2",
+            "lens-5.3.6-997fc8344ab55f5e06b1a2141995c2fea8f59481cb646c11667a9d005573a282",
+            "linear-1.23.3-9cc10829e3f4a84a4a825b1c6240c22b17d48350be3e2c28f6ce5fb80795e4fc",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:resize",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-resize"
+        },
+        {
+          "dependencies": [
+            "base <5",
+            "bytestring",
+            "extra",
+            "managed",
+            "say",
+            "sdl2 >=2.5.2.0",
+            "text",
+            "transformers",
+            "vector",
+            "vulkan",
+            "vulkan-utils"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "extra-1.8.1-96a84a27572a840691578a59f0551260b9c48faab704c4dcf8abca7454b905e2",
+            "managed-1.0.11-980ffa5afdf4cb2931ab61caa9a5d5ab9f288beeb196a360bd423584b9e9edab",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:sdl-triangle",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-sdl-triangle"
+        },
+        {
+          "dependencies": [
+            "base <5",
+            "resourcet",
+            "say",
+            "transformers",
+            "unliftio",
+            "vector",
+            "vulkan",
+            "vulkan-utils >=0.3"
+          ],
+          "externalDepends": [
+            "base-4.21.1.0-3db1",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "say-0.1.0.1-27273ec1cc52b0f3918bc66062b7ca1142c7c1ba6810b0348d4b07b2ab967839",
+            "transformers-0.6.1.2-7ba4",
+            "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "exe:timeline-semaphore",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace-timeline-semaphore"
+        },
+        {
+          "dependencies": [
+            "VulkanMemoryAllocator",
+            "autoapply",
+            "base <5",
+            "bytestring",
+            "derive-storable >=0.3",
+            "derive-storable-plugin >=0.2.3.3",
+            "lens",
+            "linear",
+            "nothunks >=0.1.2",
+            "opentelemetry",
+            "resourcet >=1.2.4",
+            "sdl2 >=2.5.2.0",
+            "template-haskell",
+            "text",
+            "transformers",
+            "unliftio",
+            "vector",
+            "vulkan",
+            "vulkan-utils"
+          ],
+          "externalDepends": [
+            "VulkanMemoryAllocator-0.11.0.1-1de0d36f05c7489c62b13e0ad527975a953b6c27ac7ee6b2e739aed8427a79b4",
+            "autoapply-0.4.1.3-dcd69ae294306e1564e3d642a38f2662c11bd9f4f4092a4e7c8d4e22984e35a0",
+            "base-4.21.1.0-3db1",
+            "bytestring-0.12.2.0-9608",
+            "derive-storable-0.3.1.0-571a4f6c2d414cb22e58978ddd05cd992ea92244fb279140b2de703f7f64d95f",
+            "derive-storable-plugin-0.2.3.7-6ea77b4129fe9f3e3b57cc1705e9692c63894eba499ba5754d982eaa86469e5a",
+            "lens-5.3.6-997fc8344ab55f5e06b1a2141995c2fea8f59481cb646c11667a9d005573a282",
+            "linear-1.23.3-9cc10829e3f4a84a4a825b1c6240c22b17d48350be3e2c28f6ce5fb80795e4fc",
+            "nothunks-0.3.1-b7b69f0d5db01c7022eead4251c95d037052dc45ca9abed25aa72c5dab26d1f5",
+            "opentelemetry-0.8.0-b0fe63fcb45ae655f820c6bf1c6599070a84cb4977e3684fe6b2840d5f9ac051",
+            "resourcet-1.3.0-e8a78f8a72735119317bd4e6e0a2109ee3cdc138d5cf50e6051297ccebeaf629",
+            "sdl2-2.5.5.1-1c98350d4ea8e31e3b1e7a86262bb4286dbe8f9d62f1fb3b3592a3fae4052f68",
+            "template-haskell-2.23.0.0-69f2",
+            "text-2.1.3-7fb8",
+            "transformers-0.6.1.2-7ba4",
+            "unliftio-0.2.25.1-3e3ad2baadcda947e37223e76f74b18e4ad58c36e2699dcd4479e02c3826078c",
+            "vector-0.13.2.0-13e60fa0a8257aa3d50b71d661d7871e099e590c5d5530a1a849241772d10152",
+            "vulkan-3.26.6-c9babe99a562eb304577b1118401f086e983ed3cd3971c3f39ff84ede1f31036",
+            "vulkan-utils-0.5.10.6-f12a7993427e26b18e7b2eb0f1eaa1d6a5cdd7a32385fb7893f11065efd81c72"
+          ],
+          "externalExeDepends": [],
+          "name": "lib",
+          "toolDependencies": [],
+          "unitId": "vulkan-examples-0.1.0.0-inplace"
+        }
+      ],
+      "flags": {
+        "have-shaderc": true,
+        "raytracing": true,
+        "renderdoc": false,
+        "vr": false
+      },
+      "name": "vulkan-examples",
+      "path": "vulkan-examples",
+      "version": "0.1.0.0"
+    }
+  ],
+  "platform": {
+    "arch": "x86_64",
+    "os": "linux"
+  },
+  "project": {
+    "cabalProject": "cabal.project",
+    "packages": [
+      "foreign-lib-standalone-hello",
+      "haskell-build-acid",
+      "vector-fftw",
+      "vulkan-examples"
+    ],
+    "pathBase": "project-root",
+    "root": "."
+  },
+  "schema": "penance/lock/3"
+}

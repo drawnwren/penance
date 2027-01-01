@@ -19,8 +19,9 @@ let
     pkgs.runCommand "penance-hie-${name}"
       {
         nativeBuildInputs = [
-          shell.penanceGhc
+          # First, to check that it does not bring a GHC that shadows the project's.
           project.tools.haskell-language-server
+          shell.penanceGhc
           pkgs.cabal-install
           repent
         ];

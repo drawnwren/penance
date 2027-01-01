@@ -1,0 +1,25 @@
+--- a/records-sop.cabal
++++ b/records-sop.cabal
+@@ -32,9 +32,10 @@
+     Generics.SOP.Record.SubTyping
+   build-depends:
+     base >= 4.9 && < 5.0,
+-    deepseq >= 1.3 && < 1.5,
++    deepseq >= 1.3 && < 1.6,
+     generics-sop >= 0.3 && < 0.6,
+-    ghc-prim >= 0.5 && < 0.11
++    ghc-prim >= 0.5 && < 0.11,
++    StateVar
+   default-language:
+     Haskell2010
+ 
+--- a/src/Generics/SOP/Record/SubTyping.hs
++++ b/src/Generics/SOP/Record/SubTyping.hs
+@@ -24,6 +24,7 @@
+   )
+   where
+ 
++import Data.StateVar ()
+ import Data.Type.Equality
+ import Generics.SOP.NP
+ import GHC.Types

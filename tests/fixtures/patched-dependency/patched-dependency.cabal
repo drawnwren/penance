@@ -1,0 +1,14 @@
+cabal-version: 3.8
+name: patched-dependency
+version: 0.1.0.0
+build-type: Simple
+license: MIT
+
+executable patched-dependency
+  main-is: Main.hs
+  hs-source-dirs: app
+  build-depends:
+    base >=4.20 && <5,
+    generics-sop ==0.5.1.4,
+    records-sop ==0.1.1.1
+  default-language: GHC2021
