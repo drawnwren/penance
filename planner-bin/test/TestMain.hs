@@ -50,6 +50,7 @@ import Penance.Dyndrv
   )
 import Penance.Error (PenanceError (..))
 import Penance.GhcMakefile (ModuleDep (..), moduleGraphFromMakefile)
+import Penance.Hie (installedIds)
 import Penance.Json (Json (..), parseJson, renderJson, renderPrettyJson)
 import qualified Penance.Json as Json
 import Penance.List (replace)
@@ -544,6 +545,9 @@ projectLowererTests =
           [ "\"sourceDirs\":[\"src\",\"gen\"]"
           , "\"defaultExtensions\":[\"LambdaCase\",\"RebindableSyntax\",\"ImplicitPrelude\"]"
           ]
+    , testCase "HLS gets the id of a library, not of its sublibrary" $
+        Map.toList (installedIds (unlines ["name: z-a-z-a-internal", "version: 1.0", "id: a-1.0-x-a-internal", "name: a", "version: 1.0", "id: a-1.0-y"]))
+          @?= [("a-1.0", "a-1.0-y"), ("z-a-z-a-internal-1.0", "a-1.0-x-a-internal")]
     , testCase "a projection keeps the settings besides the packages" $ do
         let settings =
               unlines

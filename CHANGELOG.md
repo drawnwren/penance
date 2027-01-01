@@ -21,6 +21,7 @@ All notable project changes will be recorded here.
 - Development shells no longer contain a second build of a Hackage package with an
   internal sublibrary, such as `attoparsec`, and of what it depends on. HLS and GHC
   could pick the wrong one and report missing instances.
+- HLS no longer reports the modules of such a package as hidden.
 - `incrementalFrom` no longer compiles a dynamic version of every module, which cost
   most of what it saved.
 - Programs and shared libraries are linked with mold on Linux.

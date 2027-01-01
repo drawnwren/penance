@@ -8,6 +8,7 @@
 -- HLS loads the project. A list from the last solve would miss modules added since.
 module Penance.Hie
   ( hieFiles
+  , installedIds
   , hieText
   , hieDirectory
   , hieArgumentsFile
@@ -18,7 +19,7 @@ module Penance.Hie
 where
 
 import Control.Monad (forM, unless, when)
-import Data.List (nub)
+import Data.List (nub, stripPrefix)
 import qualified Data.Map.Strict as Map
 import qualified Distribution.Compat.NonEmptySet as NonEmptySet
 import Distribution.PackageDescription
@@ -64,11 +65,25 @@ hieText =
     , "    shell: " ++ Json.renderJson (Json.string (hieProgram ++ " hie --project ."))
     ]
 
+-- | The ids that libraries are installed under, by package name and version, from what
+-- `ghc-pkg field "*" name,version,id` prints. For GHC, `-package` with a name and version
+-- can also mean a sublibrary of that package, whose entry here has another name.
+installedIds :: String -> Map.Map String String
+installedIds = go . lines
+  where
+    go (nameLine : versionLine : idLine : rest)
+      | Just name <- stripPrefix "name: " nameLine
+      , Just version <- stripPrefix "version: " versionLine
+      , Just identifier <- stripPrefix "id: " idLine =
+          Map.insert (name ++ "-" ++ version) identifier (go rest)
+    go (_ : rest) = go rest
+    go [] = Map.empty
+
 -- | The files to write, with paths below the project root, or why HLS has to ask
 -- Cabal instead. Paths inside them are absolute, because GHC reads them relative
--- to wherever the editor started HLS.
-hieFiles :: FilePath -> LoadedProject -> Either String [(FilePath, String)]
-hieFiles root project = do
+-- to wherever the editor started HLS. The map is from `installedIds`.
+hieFiles :: FilePath -> Map.Map String String -> LoadedProject -> Either String [(FilePath, String)]
+hieFiles root installed project = do
   externals <- Map.fromList <$> traverse external (loadedExternalUnits project)
   units <-
     forM [(packageLock, component) | packageLock <- packages, component <- lockComponents packageLock] $
@@ -127,7 +142,7 @@ hieFiles root project = do
             ]
               ++ ["-i" ++ below path | path <- componentSourceDirs info]
               ++ ["-i" ++ directory | not (null generated)]
-              ++ concat [["-package", identifier] | identifier <- dependencies]
+              ++ concatMap packageFlag dependencies
               ++ concat [["-package-id", identifier] | identifier <- localDependencies]
               ++ componentFlags info
               ++ ["-I" ++ below path | path <- includeDirs info]
@@ -150,6 +165,7 @@ hieFiles root project = do
           not (null (componentForeignSources info))
             || not (null (extraLibs info) && null (pkgconfigDepends info))
         packageRoot = normalise (root </> lockPackagePath packageLock)
+        packageFlag identifier = maybe ["-package", identifier] (\found -> ["-package-id", found]) (Map.lookup identifier installed)
         below path = if isAbsolute path then path else normalise (packageRoot </> path)
         localDependencies =
           nub

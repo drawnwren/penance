@@ -86,8 +86,17 @@ pkgs.linkFarm "penance-hie" {
 
   # 120 modules, with splices that run Hackage packages.
   workflows = check "workflows" ../../tests/bench/workflows/project ''
+    # A sublibrary of `attoparsec` has the same name and version to GHC, which picks
+    # either. Only ids tell them apart.
+    sed -i 's/^    aeson,/&\n    attoparsec,/; s/^  exposed-modules:/&\n    Workflow.Core.Parser/' core/workflow-core.cabal
+    printf 'module Workflow.Core.Parser where\nimport Data.Attoparsec.Text (Parser, decimal)\nnumber :: Parser Int\nnumber = decimal\n' > core/src/Workflow/Core/Parser.hs
     repent
     typecheck
+    if grep -x -- -package dist-penance/hie/*/flags; then
+      echo "HLS got a package by name" >&2
+      exit 1
+    fi
+    grep -q '^attoparsec-0\.14\.4-[A-Za-z0-9]*$' dist-penance/hie/workflow-core-*/flags
   '';
 
   files = check "files" (fixture "simple-lib") ''

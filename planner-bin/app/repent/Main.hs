@@ -6,6 +6,7 @@ import Control.Exception (IOException, bracket_, handle, onException, try)
 import Control.Monad (filterM, forM, forM_, unless, when)
 import qualified Data.ByteString as BS
 import Data.List (isPrefixOf)
+import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Set as Set
 import Distribution.Pretty (prettyShow)
@@ -22,7 +23,7 @@ import Penance.CabalPlan
 import Penance.CabalPlan (withTemporaryDirectory)
 import qualified Penance.CabalPlan as CabalPlan
 import Penance.Error (renderPenanceError)
-import Penance.Hie (hieArgumentsFile, hieDependenciesFile, hieDirectory, hieFiles, hieMarker, hieProgram, hieText)
+import Penance.Hie (hieArgumentsFile, hieDependenciesFile, hieDirectory, hieFiles, hieMarker, hieProgram, hieText, installedIds)
 import qualified Penance.Json as Json
 import Penance.List (trim)
 import Penance.ProjectLowerer (loadProject, lowerProject)
@@ -274,7 +275,8 @@ writeHie project lock =
         | exists && first == "# " ++ marker -> pure ()
         | exists && not (("# " ++ hieMarker) `isPrefixOf` first) ->
             warn "kept hie.yaml, which repent did not write"
-        | otherwise -> refreshHie project lock >>= either (withoutHie exists) (const withHie)
+        -- The GHC that `repent` runs with may not be the one of HLS.
+        | otherwise -> refreshHie project Map.empty lock >>= either (withoutHie exists) (const withHie)
   where
     file = project </> "hie.yaml"
     firstLine = takeWhile (/= '\n')
@@ -302,11 +304,11 @@ writeHie project lock =
       pure ()
 
 -- | Make HLS's arguments from the files as they are now, or say why HLS has to run Cabal.
-refreshHie :: FilePath -> Json.Json -> IO (Either String ())
-refreshHie project lock = do
+refreshHie :: FilePath -> Map.Map String String -> Json.Json -> IO (Either String ())
+refreshHie project installed lock = do
   root <- makeAbsolute project
   loaded <- loadProject (readProjectSource project) lock
-  forM (loaded >>= hieFiles root) $ \files ->
+  forM (loaded >>= hieFiles root installed) $ \files ->
     forM_ files $ \(path, contents) -> do
       createDirectoryIfMissing True (takeDirectory (project </> path))
       replaceUtf8File (project </> path) contents
@@ -316,7 +318,10 @@ refreshHie project lock = do
 -- lock, HLS gets the last arguments that worked, and asks again after the next change.
 runHie :: FilePath -> IO ()
 runHie project = do
-  refreshed <- try (readLock project >>= either (pure . Left) (refreshHie project))
+  -- HLS takes its GHC from the PATH too.
+  listed <- try (readProcessWithExitCode "ghc-pkg" ["--global", "field", "*", "name,version,id"] "")
+  let installed = either (const Map.empty :: IOException -> Map.Map String String) (\(_, output, _) -> installedIds output) listed
+  refreshed <- try (readLock project >>= either (pure . Left) (refreshHie project installed))
   case either (Left . show) id (refreshed :: Either IOException (Either String ())) of
     Left reason -> warn ("HLS gets the flags from before the last change: " ++ reason)
     Right () -> pure ()
