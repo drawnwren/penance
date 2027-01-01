@@ -34,6 +34,13 @@ let
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME"
 
+        # HLS names packages by version, which has to mean one of them.
+        ghc-pkg list --global --simple-output | tr " " "\n" | sort | uniq -d > "$TMPDIR/twice"
+        if [ -s "$TMPDIR/twice" ]; then
+          echo "the shell has several builds of: $(tr "\n" " " < "$TMPDIR/twice")" >&2
+          exit 1
+        fi
+
         ${import ./hls-typecheck.nix}
         # Checks every module from a directory that is not the project's, since
         # an editor may start HLS anywhere, and with no Cabal to fall back on.
@@ -90,8 +97,35 @@ pkgs.linkFarm "penance-hie" {
     repent
     typecheck
 
+    # HLS knows a module added since without running it again.
+    printf 'module Added where\nimport UsesPaths (used)\nadded = used\n' > src/Added.hs
+    sed -i 's/UsesPaths/&, Added/' simple-lib.cabal
+    typecheck
+    grep -qxF "$PWD/simple-lib.cabal" dist-penance/hie/dependencies
+
+    # One that has no source yet stops nothing, and is known once it has.
+    sed -i 's/Added/&, Later/' simple-lib.cabal
+    typecheck
+    printf 'module Later where\nimport Added (added)\nlater = added\n' > src/Later.hs
+    typecheck
+
+    # While a dependency is not solved, HLS keeps the last arguments that worked.
+    cp simple-lib.cabal solved.cabal
+    cp -r dist-penance/hie "$TMPDIR/before"
+    sed -i 's/^\( *\)build-depends:/&\n\1  array,/' simple-lib.cabal
+    dist-penance/hie/repent hie --project . > /dev/null 2> unsolved.log
+    grep -q 'dependencies of .lib. changed since the last solve; run .repent.' unsolved.log
+    diff -r "$TMPDIR/before" dist-penance/hie
+    typecheck
+    mv solved.cabal simple-lib.cabal
+
     # Running it again replaces its own files.
     cp hie.yaml first.yaml
+    repent
+    cmp first.yaml hie.yaml
+
+    # Also those of earlier versions, which listed the modules.
+    printf '# Written by `repent`; run it again after changing a .cabal file\ncradle: {}\n' > hie.yaml
     repent
     cmp first.yaml hie.yaml
 

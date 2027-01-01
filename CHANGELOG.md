@@ -17,7 +17,10 @@ All notable project changes will be recorded here.
   memory. `lib` outputs no longer always contain a shared library.
 - `repent` writes an `hie.yaml`, so that HLS loads local packages from source instead
   of having Cabal compile them first. It never replaces your own; `--no-hie` turns it
-  off.
+  off. HLS notices new modules and other changes to `.cabal` files by itself.
+- Development shells no longer contain a second build of a Hackage package with an
+  internal sublibrary, such as `attoparsec`, and of what it depends on. HLS and GHC
+  could pick the wrong one and report missing instances.
 - `incrementalFrom` no longer compiles a dynamic version of every module, which cost
   most of what it saved.
 - Programs and shared libraries are linked with mold on Linux.

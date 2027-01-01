@@ -405,6 +405,24 @@ rec {
       closureIdsById = builtins.mapAttrs (
         unitId: _unit: externalClosureIdsFor unitsById [ unitId ]
       ) unitsById;
+      # Nixpkgs builds all libraries from a package together, so a main library and
+      # the internal sublibraries it uses must come from one derivation. A second one,
+      # for the sublibrary alone, would not know the main library's locked
+      # dependencies, and bring in other builds of them. Prefer the main library whose
+      # unit closure owns this component; packages without a main library fall back to
+      # the component's own derivation.
+      ownerOf = builtins.mapAttrs (
+        unitId: unit:
+        if isHackageLibrary unit then
+          (lib.findFirst (
+            candidate:
+            externalLibrary candidate == "lib"
+            && candidate.flagHash == unit.flagHash
+            && builtins.elem unitId closureIdsById.${candidate.unitId}
+          ) unit (siblingsOf unit)).unitId
+        else
+          unitId
+      ) unitsById;
       packages = lib.fix (
         self:
         builtins.mapAttrs (
@@ -412,6 +430,8 @@ rec {
           if unit.source == "ghc-boot" then
             hpkgs.${unit.name}
               or (throw "penanceProject: compiler package set has no GHC boot package `${unit.name}`")
+          else if ownerOf.${unitId} != unitId then
+            self.${ownerOf.${unitId}}
           else
             let
               packageDefinition = packageDefinitions.${unit.name} or { };
@@ -421,8 +441,19 @@ rec {
               # name. listToAttrs provides the deterministic package argument;
               # unit identity remains intact in the lock graph and slices.
               namedDependencies = builtins.listToAttrs (
-                map (id: lib.nameValuePair unitsById.${id}.name self.${id}) (unit.depends ++ unit.exeDepends)
+                map (id: lib.nameValuePair unitsById.${id}.name self.${id}) (
+                  solvedDependencyIds "depends" ++ solvedDependencyIds "exeDepends"
+                )
               );
+              # Nixpkgs builds a package's components together, so what its
+              # sublibraries depend on counts too.
+              solvedDependencyIds =
+                let
+                  siblingIds = map (sibling: sibling.unitId) (siblingsOf unit);
+                  needed = lib.intersectLists siblingIds closureIdsById.${unitId};
+                in
+                field:
+                lib.subtractLists siblingIds (lib.unique (lib.concatMap (id: unitsById.${id}.${field}) needed));
               expression = if hackageNix == null then null else hackageNix + "/${unit.nixExpression}";
               lockedSdist = pkgs.fetchurl {
                 inherit (unit.sdist) url;
@@ -441,20 +472,12 @@ rec {
                 builtins.all (other: other.component == "lib") (siblingsOf unit)
                 && !(packageDefinition ? src)
                 && builtins.any (name: !(namedDependencies ? ${name})) (expressionDepends expression);
-              # Nixpkgs builds a package's components together. The lock knows the
-              # dependencies of a changed `.cabal` file, the expression does not.
-              solvedDependencies =
-                let
-                  siblingIds = map (sibling: sibling.unitId) (siblingsOf unit);
-                  needed = lib.intersectLists siblingIds closureIdsById.${unitId};
-                  idsOf =
-                    field:
-                    lib.subtractLists siblingIds (lib.unique (lib.concatMap (id: unitsById.${id}.${field}) needed));
-                in
-                {
-                  libraries = map (id: self.${id}) (idsOf "depends");
-                  tools = map (id: self.${id}) (idsOf "exeDepends");
-                };
+              # The lock knows the dependencies of a changed `.cabal` file, the
+              # expression does not.
+              solvedDependencies = builtins.mapAttrs (_: map (id: self.${id})) {
+                libraries = solvedDependencyIds "depends";
+                tools = solvedDependencyIds "exeDepends";
+              };
               expressionPackage =
                 if expression != null && builtins.pathExists expression then
                   callHackageExpression hpkgs namedDependencies expression
@@ -539,24 +562,7 @@ rec {
       );
       slices = builtins.mapAttrs (
         unitId: unit:
-        if isHackageLibrary unit then
-          let
-            # Nixpkgs builds all libraries from a package together, so a main
-            # library and its internal sublibraries must be sliced from the
-            # same package derivation or their installed unit IDs will not
-            # agree. Prefer the main library whose unit closure owns this
-            # component; packages without a main library fall back to the
-            # component's own derivation.
-            owner = lib.findFirst (
-              candidate:
-              externalLibrary candidate == "lib"
-              && candidate.flagHash == unit.flagHash
-              && builtins.elem unitId closureIdsById.${candidate.unitId}
-            ) unit (siblingsOf unit);
-          in
-          buildExternalSlice hpkgs unit packages.${owner.unitId}
-        else
-          null
+        if isHackageLibrary unit then buildExternalSlice hpkgs unit packages.${unitId} else null
       ) unitsById;
       bootUnitIds = bootUnitIdsFor hpkgs.ghc;
       # Files with the id that each library is installed under, which only the

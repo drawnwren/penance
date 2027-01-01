@@ -2,8 +2,8 @@ module Main (main) where
 
 import Control.Concurrent.Async (mapConcurrently_)
 import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
-import Control.Exception (IOException, bracket_, handle, onException)
-import Control.Monad (filterM, forM_, unless, when)
+import Control.Exception (IOException, bracket_, handle, onException, try)
+import Control.Monad (filterM, forM, forM_, unless, when)
 import qualified Data.ByteString as BS
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, isNothing)
@@ -22,7 +22,7 @@ import Penance.CabalPlan
 import Penance.CabalPlan (withTemporaryDirectory)
 import qualified Penance.CabalPlan as CabalPlan
 import Penance.Error (renderPenanceError)
-import Penance.Hie (hieDirectory, hieFiles, hieMarker)
+import Penance.Hie (hieArgumentsFile, hieDependenciesFile, hieDirectory, hieFiles, hieMarker, hieProgram, hieText)
 import qualified Penance.Json as Json
 import Penance.List (trim)
 import Penance.ProjectLowerer (loadProject, lowerProject)
@@ -50,9 +50,10 @@ import Penance.Types
   , renderCompilerId
   , renderIndexState
   )
-import Penance.Utf8.IO (readUtf8File, writeUtf8File)
+import Penance.Utf8.IO (readUtf8File, replaceUtf8File, writeUtf8File)
 import System.Directory
   ( createDirectoryIfMissing
+  , createFileLink
   , doesDirectoryExist
   , doesFileExist
   , findExecutable
@@ -60,9 +61,10 @@ import System.Directory
   , makeAbsolute
   , removeDirectoryRecursive
   , removeFile
+  , removePathForcibly
   , renameFile
   )
-import System.Environment (getArgs, lookupEnv)
+import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (..), die, exitFailure, exitSuccess)
 import System.FilePath
   ( (</>)
@@ -143,21 +145,28 @@ main =
   handle (die . renderPenanceError) $ do
     args <- getArgs
     case args of
-      "projection" : rest -> runProjection rest
+      "projection" : rest -> projectArgument "projection" rest >>= runProjection
+      "hie" : rest -> projectArgument "hie" rest >>= runHie
       _ -> parseOptions args >>= run
 
 warn :: String -> IO ()
 warn message = hPutStrLn stderr ("repent: " ++ message)
 
+-- | The project that a command other than the solve is for.
+projectArgument :: String -> [String] -> IO FilePath
+projectArgument command args =
+  case args of
+    [] -> fromMaybe "." <$> lookupEnv "PENANCE_PROJECT"
+    ["--project", directory] -> pure directory
+    _ -> die ("usage: repent " ++ command ++ " [--project DIR]")
+
+readLock :: FilePath -> IO (Either String Json.Json)
+readLock project = either (Left . ("penance.lock: " ++)) Right . Json.parseJson <$> readUtf8File (project </> "penance.lock")
+
 -- | Write a version of the project that HLS and multi-repl can load.
-runProjection :: [String] -> IO ()
-runProjection args = do
-  project <-
-    case args of
-      [] -> fromMaybe "." <$> lookupEnv "PENANCE_PROJECT"
-      ["--project", directory] -> pure directory
-      _ -> die "usage: repent projection [--project DIR]"
-  lock <- readUtf8File (project </> "penance.lock") >>= either (die . ("repent: penance.lock: " ++)) pure . Json.parseJson
+runProjection :: FilePath -> IO ()
+runProjection project = do
+  lock <- readLock project >>= either (die . ("repent: " ++)) pure
   projection <- projectionFiles (readProjectSource project) lock >>= either (die . ("repent: " ++)) pure
   let ownFiles = [path | (path, _) <- projectionContents projection, not (projectionDirectory `isPrefixOf` path)]
   foreign' <- filterM (fmap not . writtenHere . (project </>)) ownFiles
@@ -260,31 +269,61 @@ writeHie project lock =
   handle (\problem -> warn ("could not write hie.yaml: " ++ show (problem :: IOException))) $ do
     exists <- doesFileExist file
     first <- if exists then firstLine <$> readUtf8File file else pure ""
-    root <- makeAbsolute project
-    loaded <- loadProject (readProjectSource project) lock
-    case loaded >>= hieFiles root of
+    case () of
       _
         | exists && first == "# " ++ marker -> pure ()
-        | exists && first /= "# " ++ hieMarker ->
+        | exists && not (("# " ++ hieMarker) `isPrefixOf` first) ->
             warn "kept hie.yaml, which repent did not write"
-      Left reason -> do
-        when exists (removeFile file)
-        clean
-        warn ("did not write hie.yaml, so HLS will run Cabal: " ++ reason)
-      Right files -> do
-        clean
-        -- `hie.yaml` last, so that it never names a file that is not there.
-        forM_ (reverse files) $ \(path, contents) -> do
-          createDirectoryIfMissing True (takeDirectory (project </> path))
-          writeUtf8File (project </> path) contents
-        putStrLn ("repent: wrote " ++ file ++ " for HLS; keep it and dist-penance out of Git")
+        | otherwise -> refreshHie project lock >>= either (withoutHie exists) (const withHie)
   where
     file = project </> "hie.yaml"
     firstLine = takeWhile (/= '\n')
+    directory = project </> hieDirectory
 
-    clean = do
-      stale <- doesDirectoryExist (project </> hieDirectory)
-      when stale (removeDirectoryRecursive (project </> hieDirectory))
+    withoutHie exists reason = do
+      when exists (removeFile file)
+      stale <- doesDirectoryExist directory
+      when stale (removeDirectoryRecursive directory)
+      warn ("did not write hie.yaml, so HLS will run Cabal: " ++ reason)
+
+    withHie = do
+      linkProgram
+      writeUtf8File file hieText
+      putStrLn ("repent: wrote " ++ file ++ " for HLS; keep it and dist-penance out of Git")
+
+    linkProgram = do
+      let link = project </> hieProgram
+      self <- getExecutablePath
+      removePathForcibly link
+      createFileLink self link
+      -- Keeps a garbage collection from taking the program away. The link still
+      -- works without this, for example if the program is not in the Nix store.
+      _ <- try (readProcessWithExitCode "nix-store" ["--realise", self, "--indirect", "--add-root", link ++ "-root"] "") :: IO (Either IOException (ExitCode, String, String))
+      pure ()
+
+-- | Make HLS's arguments from the files as they are now, or say why HLS has to run Cabal.
+refreshHie :: FilePath -> Json.Json -> IO (Either String ())
+refreshHie project lock = do
+  root <- makeAbsolute project
+  loaded <- loadProject (readProjectSource project) lock
+  forM (loaded >>= hieFiles root) $ \files ->
+    forM_ files $ \(path, contents) -> do
+      createDirectoryIfMissing True (takeDirectory (project </> path))
+      replaceUtf8File (project </> path) contents
+
+-- | What `hie.yaml` runs each time that HLS loads the project. An error here would
+-- leave the editor without HLS until it restarts, so while the files do not fit the
+-- lock, HLS gets the last arguments that worked, and asks again after the next change.
+runHie :: FilePath -> IO ()
+runHie project = do
+  refreshed <- try (readLock project >>= either (pure . Left) (refreshHie project))
+  case either (Left . show) id (refreshed :: Either IOException (Either String ())) of
+    Left reason -> warn ("HLS gets the flags from before the last change: " ++ reason)
+    Right () -> pure ()
+  arguments <- readUtf8File (project </> hieArgumentsFile)
+  lookupEnv "HIE_BIOS_OUTPUT" >>= maybe (putStr arguments) (`writeUtf8File` arguments)
+  dependencies <- readUtf8File (project </> hieDependenciesFile)
+  lookupEnv "HIE_BIOS_DEPS" >>= mapM_ (`writeUtf8File` dependencies)
 
 readProjectSource :: FilePath -> FilePath -> IO (Maybe BS.ByteString)
 readProjectSource project path = do
@@ -467,6 +506,10 @@ usage =
       , "repent projection [--project DIR]"
       , ""
       , "Write a version of a Backpack project that HLS and multi-repl can load."
+      , ""
+      , "repent hie [--project DIR]"
+      , ""
+      , "What hie.yaml runs: make HLS's arguments from penance.lock and the current .cabal files, without a solve."
       ]
 
 inferCompiler :: FilePath -> IO CompilerId

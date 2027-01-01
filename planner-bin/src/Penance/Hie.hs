@@ -3,9 +3,16 @@
 -- Without one HLS asks Cabal, which compiles every local package that a file
 -- depends on before it answers. Here every component is a home unit of one GHC
 -- session, so HLS reads all of them from source.
+--
+-- The flags name every module, so they are made from the .cabal files each time that
+-- HLS loads the project. A list from the last solve would miss modules added since.
 module Penance.Hie
   ( hieFiles
+  , hieText
   , hieDirectory
+  , hieArgumentsFile
+  , hieDependenciesFile
+  , hieProgram
   , hieMarker
   )
 where
@@ -31,9 +38,31 @@ import System.FilePath (isAbsolute, normalise, (</>))
 hieDirectory :: FilePath
 hieDirectory = "dist-penance/hie"
 
--- | The first line of @hie.yaml@, after the comment sign.
+-- | GHC's arguments, one per line.
+hieArgumentsFile :: FilePath
+hieArgumentsFile = hieDirectory </> "arguments"
+
+-- | The files after whose changes HLS needs new arguments, one per line.
+hieDependenciesFile :: FilePath
+hieDependenciesFile = hieDirectory </> "dependencies"
+
+-- | A link to the `repent` that `hie.yaml` runs.
+hieProgram :: FilePath
+hieProgram = hieDirectory </> "repent"
+
+-- | How the first line of an @hie.yaml@ from any version starts, after the comment sign.
 hieMarker :: String
-hieMarker = "Written by `repent`; run it again after changing a .cabal file, or pass --no-hie to keep your own."
+hieMarker = "Written by `repent`;"
+
+-- | HLS runs the command where this file is.
+hieText :: String
+hieText =
+  unlines
+    [ "# " ++ hieMarker ++ " pass --no-hie to keep your own."
+    , "cradle:"
+    , "  bios:"
+    , "    shell: " ++ Json.renderJson (Json.string (hieProgram ++ " hie --project ."))
+    ]
 
 -- | The files to write, with paths below the project root, or why HLS has to ask
 -- Cabal instead. Paths inside them are absolute, because GHC reads them relative
@@ -44,8 +73,10 @@ hieFiles root project = do
   units <-
     forM [(packageLock, component) | packageLock <- packages, component <- lockComponents packageLock] $
       uncurry (unitFiles externals)
-  let responses = map fst units
-  pure (("hie.yaml", hieText (map ((root </>) . fst) responses)) : concatMap (uncurry (:)) units)
+  let arguments = concat [["-unit", '@' : root </> path] | ((path, _), _) <- units]
+      dependencies = map (normalise . (root </>)) (["cabal.project", "penance.lock"] ++ map lockCabalFile packages)
+  -- The arguments last, so that they never name a file that is not there.
+  pure (concatMap (uncurry (:)) units ++ [(hieDependenciesFile, unlines dependencies), (hieArgumentsFile, unlines arguments)])
   where
     packages = loadedPackages project
     nameOf = prettyShow . pkgName . package . lockDescription
@@ -74,10 +105,8 @@ hieFiles root project = do
       case [provider | ExeDependency provided _ _ <- buildToolDepends info, let provider = prettyShow provided, provider `elem` localNames] of
         tool : _ -> Left (label ++ " uses the local build tool `" ++ tool ++ "`")
         [] -> pure ()
-      let (generated, missing) = cabalModules configured (scanMissing scan)
-      case missing of
-        module' : _ -> Left (label ++ " has no source for `" ++ module' ++ "`")
-        [] -> pure ()
+      -- A module that has no source yet is a target too. HLS finds it once it does.
+      let (generated, _) = cabalModules configured (scanMissing scan)
       dependencies <- forM (localUnitExternalDepends unit) $ \dependency ->
         case Map.lookup (renderUnitId dependency) externals of
           Just (identifier, True) -> pure identifier
@@ -129,14 +158,3 @@ hieFiles root project = do
             , library' <- NonEmptySet.toList libraries
             , Right unit <- [localUnit (loadedPlan project) dependency (libraryLabel library')]
             ]
-
--- | HLS starts the session again when one of the dependencies changes.
-hieText :: [FilePath] -> String
-hieText responses =
-  unlines $
-    ["# " ++ hieMarker, "cradle:", "  direct:", "    arguments:"]
-      ++ concat [["      - \"-unit\"", "      - " ++ quoted ('@' : path)] | path <- responses]
-      ++ ["dependencies:"]
-      ++ ["  - " ++ quoted path | path <- responses]
-  where
-    quoted = Json.renderJson . Json.string

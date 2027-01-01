@@ -201,7 +201,8 @@ list, which works in component mode.
 need. `cabal build` in either compiles only local packages.
 
 `repent` writes an `hie.yaml` that makes every component a home unit of one GHC
-session, with the flags from the lock and the `.cabal` files. HLS and `multi-repl`
+session. HLS gets the flags from `repent hie`, which makes them from the lock and the
+`.cabal` files of that moment. HLS and `multi-repl`
 cannot load indefinite Backpack libraries; `repent projection` writes a version of
 the project that they can. See [Backpack](BACKPACK.md#hls-and-multi-repl).
 

@@ -373,7 +373,15 @@ then loads all local packages from source, instead of having Cabal compile those
 a file depends on. An error in one package shows up in the others right away.
 
 - Keep `hie.yaml` and `dist-penance` in `.gitignore`: they contain absolute paths.
-- Run `repent` again after changing a `.cabal` file or moving the project.
+- `hie.yaml` runs `repent hie`, which makes the flags from `penance.lock` and the current
+  `.cabal` files, without a solve. New modules need nothing else. HLS runs it again when
+  one of these files changes, if it is open in the editor with HLS, or if the editor
+  watches files. Neovim on Linux does not by default, so restart HLS after another
+  program changed them.
+- While a change needs a solve, HLS keeps the flags from before it and logs the reason.
+  Run `repent` then, and also after moving the project.
+- `dist-penance/hie/repent-root` keeps the `repent` that wrote `hie.yaml` from being garbage
+  collected.
 - HLS must be built with the project's GHC. `project.tools.haskell-language-server`
   is; the shells do not include it.
 - `repent` never replaces an `hie.yaml` that it did not write. `--no-hie` skips this
