@@ -143,6 +143,7 @@ make a project that `nix/harness/package-comparison.nix` builds.
 |---|---|
 | `penance-tests` | Unit tests of the Haskell code |
 | `repent-lock-proof`, `hackage-lock-resolution`, `allow-newer` | Locks are reproducible, stale ones are rejected, and relaxed bounds reach only the named package |
+| `stale-lock` | Shells and `repent` work with a lock that does not fit the project, and builds refuse it |
 | `lowerer-wasm-provenance` | The committed planner gives the expected result and rejects a stale lock |
 | `planner-wasm-provenance` | The committed Wasm file matches its source |
 | `iface-canonicalizer-proof` | Body edits keep an interface, API edits change it |

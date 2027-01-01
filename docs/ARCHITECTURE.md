@@ -76,6 +76,10 @@ It:
 4. links Backpack signatures to their instantiations;
 5. returns `penance/lowered-lock/2`.
 
+Names of packages and the development shells come from the lock alone, without this step.
+A stale lock thus stops only builds, and not the shell or `apps.repent` that replace it:
+Nix evaluates the names in `packages` to find any output of a flake.
+
 There is no fallback in plain Nix. Nix rejects Wasm modules whose function table has
 more than 20,000 entries, and GHC gives almost every code block one, so
 `nix/tools/split-wasm-table.pl` moves the excess behind a dispatcher function.

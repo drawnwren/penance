@@ -131,6 +131,7 @@ rec {
     {
       base,
       keepObjects,
+      packageNames,
       splitPrograms,
     }:
     let
@@ -160,29 +161,29 @@ rec {
           }
         )
       );
-      packageBuilds = builtins.listToAttrs (
-        map (
-          pkg:
-          let
-            components = componentBuilds.${pkg.name};
-            packageDefault =
-              components.lib or components."exe:${pkg.name}"
-                or (pkgs.writeText "penance-${sanitizeName pkg.name}-components.json" (
-                  builtins.toJSON {
-                    inherit (pkg) name version;
-                    components = builtins.attrNames components;
-                  }
-                ));
-          in
-          lib.nameValuePair pkg.name (
-            packageDefault
-            // {
-              inherit components;
-              externalPackages = externalContext.packages;
-              externalUnits = externalContext.slices;
-            }
-          )
-        ) lock.packages
+      packagesByName = lib.listToAttrs (map (pkg: lib.nameValuePair pkg.name pkg) lock.packages);
+      # Nix looks through the names here for any output of a flake, also for the
+      # shell or app that a stale lock has to be solved with again.
+      packageBuilds = lib.genAttrs packageNames (
+        name:
+        let
+          pkg = packagesByName.${name};
+          components = componentBuilds.${name};
+          packageDefault =
+            components.lib or components."exe:${pkg.name}"
+              or (pkgs.writeText "penance-${sanitizeName pkg.name}-components.json" (
+                builtins.toJSON {
+                  inherit (pkg) name version;
+                  components = builtins.attrNames components;
+                }
+              ));
+        in
+        packageDefault
+        // {
+          inherit components;
+          externalPackages = externalContext.packages;
+          externalUnits = externalContext.slices;
+        }
       );
     in
     packageBuilds;
@@ -192,15 +193,16 @@ rec {
   modulePackagesFor =
     { lock, ... }@project:
     packageBuilds:
-    builtins.mapAttrs (_name: components: { inherit components; }) (
-      forComponents lock (
+    let
+      components = forComponents lock (
         pkg: component:
         if component.main == null then
           packageBuilds.${pkg.name}.components.${component.name}
         else
           buildModuleProgram (project // { inherit packageBuilds pkg component; })
-      )
-    );
+      );
+    in
+    builtins.mapAttrs (name: _: { components = components.${name}; }) packageBuilds;
 
   # Runs every test suite and benchmark.
   checksFor =
@@ -289,8 +291,9 @@ rec {
       hasLock = lockOverride != null || builtins.pathExists lockPath;
       withRepent = includeRepent && repent != null;
 
-      # The lock as text, which may not fit this project any more. What `repent`
-      # needs comes from here, so that it can solve a stale lock again.
+      # The lock as it is in the file, which may not fit this project any more. What
+      # `repent` needs comes from here, and the names of the outputs, so that it can
+      # solve a stale lock again.
       rawLock =
         if lockOverride != null then lockOverride else builtins.fromJSON (builtins.readFile lockPath);
       solverField =
@@ -339,37 +342,52 @@ rec {
         '';
       };
 
-      lock =
+      # What the `.cabal` files of now and the lock make together.
+      lowering =
+        if lockOverride.schema or null == "penance/lowered-lock/2" then
+          {
+            project = lockOverride;
+            error = null;
+          }
+        else
+          lowerProject {
+            src = srcPath;
+            lockText =
+              if lockOverride != null then builtins.toJSON lockOverride else builtins.readFile lockPath;
+          };
+      # The result of the last solve. It does not depend on the `.cabal` files, so
+      # shells work from this while the lock is stale.
+      solved =
         let
-          lowered =
-            if lockOverride.schema or null == "penance/lowered-lock/2" then
-              lockOverride
-            else
-              lowerProject {
-                src = srcPath;
-                lockText =
-                  if lockOverride != null then builtins.toJSON lockOverride else builtins.readFile lockPath;
-              };
           checked =
-            if packageSet != null then
-              validatePackageSetLock packageSet lowered
-            else if lowered ? packageSetHash then
+            if
+              !(builtins.elem (rawLock.schema or null) [
+                "penance/lock/3"
+                "penance/lowered-lock/2"
+              ])
+            then
+              # Of another version of Penance, which the planner refuses.
+              lowering.project
+            else if packageSet != null then
+              validatePackageSetLock packageSet rawLock
+            else if rawLock ? packageSetHash then
               throw "penanceProject: lock references a package set but no `packageSet` was provided"
             else
-              lowered;
+              rawLock;
         in
-        checked
-        // {
-          packages = map (
-            pkg: pkg // { components = map (component: componentDefaults // component) pkg.components; }
-          ) checked.packages;
-          externalUnits = map (unit: { component = null; } // unit) checked.externalUnits;
-        };
+        checked // { externalUnits = map (unit: { component = null; } // unit) checked.externalUnits; };
+      # Every build needs this.
+      lock = lowering.project // {
+        inherit (solved) externalUnits;
+        packages = map (
+          pkg: pkg // { components = map (component: componentDefaults // component) pkg.components; }
+        ) lowering.project.packages;
+      };
       # The package set's overrides, and then the project's.
       packageDefinitions =
         let
           locked = map (unit: unit.name) (
-            builtins.filter (unit: unit.source == "hackage") lock.externalUnits
+            builtins.filter (unit: unit.source == "hackage") solved.externalUnits
           );
           unknown = lib.subtractLists locked (builtins.attrNames overrides);
           fromSet = if packageSet == null then { } else packageSet;
@@ -386,9 +404,9 @@ rec {
       hpkgs =
         if compilerPackages != null then
           # Still rejects a lock for an unsupported compiler.
-          builtins.seq (compilerAttrFor lock.compiler) compilerPackages
+          builtins.seq (compilerAttrFor solved.compiler) compilerPackages
         else
-          compilerPackagesFor lock.compiler;
+          compilerPackagesFor solved.compiler;
       # What every component's builder takes.
       project = {
         inherit
@@ -405,7 +423,7 @@ rec {
             throw "penanceProject: hackageNix conflicts with the selected package set"
           else
             packageSet.__penance.hackageNix
-        ) lock;
+        ) solved;
         dependencyOptions = {
           inherit
             buildInputs
@@ -418,6 +436,7 @@ rec {
       packageBuilds = packageBuildsFor project {
         inherit keepObjects;
         base = incrementalBase;
+        packageNames = map (package: package.name) rawLock.packages;
         splitPrograms = mode == "module";
       };
       shellFor =
@@ -437,7 +456,25 @@ rec {
           // environment
           // runtimeEnvironment
         );
-      lockShellFor = rootPackage: shellFor (shellContentsFor project rootPackage);
+      # For the first solve, which has no dependencies yet, or a new start.
+      solverShell = {
+        inherit (solverPackages) ghc;
+        environment = { };
+      };
+      lockShellFor =
+        rootPackage:
+        let
+          contents = shellContentsFor (project // { lock = solved; }) rootPackage;
+          usable = !withRepent || (builtins.tryEval contents.ghc.drvPath).success;
+          reason =
+            if lowering.error == null then
+              "the dependencies in the lock do not evaluate, as building a package shows; run `repent`"
+            else
+              lowering.error;
+        in
+        lib.warnIf (lowering.error != null || !usable) "penanceProject: ${reason}. This shell has ${
+          if usable then "the dependencies of the last solve" else "only GHC and `repent`"
+        }." (shellFor (if usable then contents else solverShell));
       fromLock = mode == "component" && hasLock;
     in
     {
@@ -461,16 +498,12 @@ rec {
           {
             default = lockShellFor null;
             packages = builtins.listToAttrs (
-              map (package: lib.nameValuePair package.name (lockShellFor package)) lock.packages
+              map (package: lib.nameValuePair package.name (lockShellFor package)) rawLock.packages
             );
           }
         else if mode == "component" && withRepent then
           {
-            # The first solve has no dependencies or package shells yet.
-            default = shellFor {
-              inherit (solverPackages) ghc;
-              environment = { };
-            };
+            default = shellFor solverShell;
             packages = { };
           }
         else

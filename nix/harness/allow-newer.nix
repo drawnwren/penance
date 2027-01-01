@@ -83,12 +83,11 @@ let
       }) "records-sop").drvPath;
   failureOf = import ./build-failure.nix pkgs;
 
-  undeclared = builtins.tryEval (projectWith (removeAttrs lock [ "allowNewer" ])).compiler;
-  undeclaredPackages = builtins.tryEval (
-    builtins.deepSeq (builtins.attrNames
-      (projectWith (removeAttrs lock [ "allowNewer" ])).packages
-    ) true
-  );
+  # The lock relaxes a bound that `cabal.project` does not.
+  undeclared =
+    builtins.tryEval
+      (projectWith (removeAttrs lock [ "allowNewer" ]))
+      .packages.allow-newer.components."exe:allow-newer".drvPath;
 
   # Two local packages need the same dependency; only the entry's own package
   # may exceed its bound.
@@ -102,7 +101,7 @@ let
       build-depends: base, deepseq ${if name == "strict-low" then ">=99" else ">=1.3 && <1.5"}
   '';
 in
-assert undeclared.success -> !undeclaredPackages.success;
+assert !undeclared.success;
 assert !misnamed.success;
 # Only the relaxed unit changes identity.
 assert (externalOf unrelaxed "records-sop").drvPath != records.drvPath;

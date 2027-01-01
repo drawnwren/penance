@@ -166,6 +166,11 @@ forAllSystems (
           ' penance.lock
           cp penance.lock "$out"
         '';
+    stale-lock = import ./stale-lock.nix {
+      inherit (pkgs) lib;
+      inherit pkgs;
+      penanceLib = self.lib.${system};
+    };
     repent-lock-proof = self.packages.${system}.repentBench;
     c-sources = self.packages.${system}.penanceCSources;
     dependency-inputs = self.packages.${system}.penanceDependencyInputs;

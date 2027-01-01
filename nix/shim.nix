@@ -32,4 +32,8 @@ let
     }
   );
 in
-result.project or (throw "penanceProject: ${result.error}")
+{
+  # Why the lock does not fit the project, if it does not.
+  error = result.error or null;
+  project = result.project or (throw "penanceProject: ${result.error}");
+}

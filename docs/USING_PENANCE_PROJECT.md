@@ -350,8 +350,10 @@ shared set through `PENANCE_PACKAGE_SET` and performs a strict solve against it.
 ## Solving
 
 `includeRepent = true` puts `repent` in the development shells, along with a pinned
-Hackage index. Run it after changing dependencies, components or package versions;
-evaluation stops with a message when the lock is out of date. Adding modules or
+Hackage index. Run it after changing dependencies, components or package versions.
+Builds stop with a message when the lock is out of date. Shells open with a warning, and
+have the dependencies of the last solve. If those do not evaluate any more, for example
+after an upgrade of Penance, the shell has only GHC and `repent`. Adding modules or
 changing options needs no new solve. Commit `penance.lock` and
 `nix/penance-hackage/`, and review both.
 
@@ -454,7 +456,7 @@ and says so. A patch to source files alone needs no new lock.
 
 With `includeRepent = true`, `apps.repent` runs `repent` with the patches applied. Export
 it from your flake and use `nix run .#repent`. Unlike the development shell, it does not
-build your dependencies, so it also works when the lock is out of date.
+build your dependencies, so it also works when a patch keeps one of them from building.
 
 - `repent` keeps a patched package at its locked version. To move to another one, set
   `version` and, until it is locked, a `src` that fetches its archive from Hackage.

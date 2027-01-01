@@ -298,9 +298,11 @@ rec {
               revision = null;
               editedCabalFile = null;
             };
+          expression =
+            if unit == null || hackageNix == null then null else hackageNix + "/${unit.nixExpression}";
           base =
-            if unit != null && hackageNix != null then
-              callHackageExpression hpkgs { } (hackageNix + "/${unit.nixExpression}")
+            if expression != null && builtins.pathExists expression then
+              callHackageExpression hpkgs { } expression
             else
               lib.callPackageWith hpkgs (
                 { mkDerivation }:

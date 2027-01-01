@@ -35,9 +35,9 @@ in
 {
   inherit (scope)
     ifaceCanonicalizerFor
-    lowerProject
     parallelMakeFlags
     penanceProject
     ;
+  lowerProject = arguments: (scope.lowerProject arguments).project;
   packageSet = scope.packageSetFor;
 }

@@ -22,6 +22,8 @@ All notable project changes will be recorded here.
   internal sublibrary, such as `attoparsec`, and of what it depends on. HLS and GHC
   could pick the wrong one and report missing instances.
 - HLS no longer reports the modules of such a package as hidden.
+- Development shells and `nix run .#repent` work when `penance.lock` is out of date or
+  from another version of Penance. Before, both stopped with the advice to run `repent`.
 - `incrementalFrom` no longer compiles a dynamic version of every module, which cost
   most of what it saved.
 - Programs and shared libraries are linked with mold on Linux.
