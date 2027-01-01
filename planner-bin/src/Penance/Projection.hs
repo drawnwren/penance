@@ -20,20 +20,22 @@ where
 
 import Control.Monad (forM)
 import qualified Data.ByteString as BS
-import Data.Char (isSpace, toLower)
-import Data.List (intercalate, isPrefixOf, nub, nubBy, sort, sortOn)
+import Data.List (find, intercalate, nubBy, sortOn)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust)
 import Distribution.PackageDescription
 import Distribution.PackageDescription.PrettyPrint (showPackageDescription)
 import Distribution.Parsec (Parsec, simpleParsec)
 import Distribution.Pretty (prettyShow)
+import Distribution.Types.Component (Component (..), componentName)
 import Distribution.Utils.Path (unsafeMakeSymbolicPath)
 import Distribution.Version (anyVersion)
-import Penance.Autogen (cabalModule, dataDirMarker)
+import Penance.Autogen (cabalModules, dataDirMarker)
 import Penance.Backpack
-import Penance.Component (LockComponent (..), LockComponentName (..), PackageLock (..))
+import Penance.CabalLex (withoutFields)
+import Penance.Component (LockComponent (..), PackageLock (..), Scan (..), componentLabel, componentSourceDirs, libraryLabel, moduleBase)
 import Penance.Json (Json)
+import Penance.List (replace, sortNub, splitOn)
 import Penance.ProjectLowerer (LoadedProject (..), loadProject)
 import Penance.ResolvedPlan (LocalComponentUnit (..), ResolvedPlan (..), renderUnitId)
 import Penance.Utf8 (decodeUtf8)
@@ -77,7 +79,7 @@ projectionFiles readSource lock = do
   projectFile <- readSource "cabal.project"
   pure $ do
     project <- loaded
-    settings <- maybe (Right "") (decodeUtf8 . BS.unpack) projectFile
+    settings <- maybe (Right "") (decodeUtf8) projectFile
     projectionOf project settings
 
 projectionOf :: LoadedProject -> String -> Either String Projection
@@ -85,7 +87,7 @@ projectionOf project settings = do
   let packages = loadedPackages project
       linksOf = componentLinks (loadedPlan project) (loadedLibraries project) packages
       components =
-        [ ((prettyShow (packageName (lockDescription packageLock)), renderLockComponentName (lockComponentName component)), (packageLock, component))
+        [ ((prettyShow (packageName (lockDescription packageLock)), componentLabel component), (packageLock, component))
         | packageLock <- packages
         , component <- lockComponents packageLock
         ]
@@ -106,7 +108,7 @@ projectionOf project settings = do
         pure (ordinary ++ instances)
   -- The first pass finds out which modules need a second name.
   uses <- concatMap projectedUses <$> projectAll []
-  everything <- projectAll (nub (sort uses))
+  everything <- projectAll (sortNub uses)
   pure
     Projection
       { projectionContents =
@@ -140,7 +142,7 @@ instancePackage unit =
   componentPackage (instantiationPackage unit, instantiationComponent unit)
     ++ "-" ++ take 8 (drop 1 (dropWhile (/= '+') (concat (instantiationUnitId unit))))
 
-projected :: LoadedProject -> [(String, String)] -> ComponentKey -> (PackageLock, LockComponent) -> String -> [Instantiation] -> [IncludeRename] -> [(String, Provider)] -> Either String Projected
+projected :: LoadedProject -> [(String, String)] -> ComponentKey -> (PackageLock Scan, LockComponent Scan) -> String -> [Instantiation] -> [IncludeRename] -> [(String, Provider)] -> Either String Projected
 projected project aliased key (packageLock, component) name includes renames holes = do
   fillers <- traverse filler holes
   let reexports =
@@ -162,7 +164,7 @@ projected project aliased key (packageLock, component) name includes renames hol
       aliases = [Reexport (aliasOf name original') OwnModule original' | (owner, original') <- aliased, owner == name]
       modules = reexports ++ aliases
       dependencyNames =
-        nub (sort (definiteDependencies ++ map instancePackage includes ++ [name' | reexport <- reexports, name' <- sourcePackage (reexportSource reexport)]))
+        sortNub (definiteDependencies ++ map instancePackage includes ++ [name' | reexport <- reexports, name' <- sourcePackage (reexportSource reexport)])
   dependencies <- traverse dependencyOn (filter (`notElem` externalNames) dependencyNames)
   generated <- traverse (parsed . reexportName) reexports
   exposedAliases <- traverse (parsed . reexportName) aliases
@@ -173,7 +175,7 @@ projected project aliased key (packageLock, component) name includes renames hol
           { targetBuildDepends = externalDependencies ++ dependencies
           , mixins = [mixin | mixin <- mixins original, prettyShow (mixinPackageName mixin) `notElem` localPackages]
           , buildToolDepends = [tool | tool@(ExeDependency owner _ _) <- buildToolDepends original, prettyShow owner `notElem` localPackages]
-          , hsSourceDirs = map unsafeMakeSymbolicPath (["gen" | not (null modules && null written)] ++ map (relocate . prettyShow) (hsSourceDirs original))
+          , hsSourceDirs = map unsafeMakeSymbolicPath (["gen" | not (null modules && null written)] ++ map relocate (componentSourceDirs original))
           , otherModules = filter (`notElem` cabalModules) (otherModules original) ++ generated ++ cabalModules
           , autogenModules = filter (`notElem` cabalModules) (autogenModules original)
           , cSources = map relocate (cSources original)
@@ -189,8 +191,8 @@ projected project aliased key (packageLock, component) name includes renames hol
     Projected
       { projectedName = name
       , projectedCabal = showPackageDescription description
-      , projectedModules = [(map dotToSlash (reexportName reexport) ++ ".hs", reexportText reexport) | reexport <- modules]
-          ++ [(map dotToSlash module' ++ ".hs", text) | (module', text) <- written]
+      , projectedModules = [(moduleBase (reexportName reexport) ++ ".hs", reexportText reexport) | reexport <- modules]
+          ++ [(moduleBase module' ++ ".hs", text) | (module', text) <- written]
       , projectedUses = [(target, reexportOriginal reexport) | reexport <- reexports, ProjectedPackage target <- [reexportSource reexport]]
       , projectedTarget = case splitOn ':' (snd key) of
           [kind, target] | kind /= "lib" -> name ++ ":" ++ kind ++ ":" ++ target
@@ -198,9 +200,9 @@ projected project aliased key (packageLock, component) name includes renames hol
       , projectedPaths =
           [ below (directory </> path)
           | Just path <- [lockComponentMain component]
-          , directory <- sourceDirs
+          , directory <- componentSourceDirs original
           ]
-            ++ map below sourceDirs
+            ++ map below (componentSourceDirs original)
             ++ [projectionDirectory </> name </> "gen" | not (null modules && null written)]
       }
   where
@@ -208,8 +210,7 @@ projected project aliased key (packageLock, component) name includes renames hol
     -- Cabal would name these after the projected package.
     written =
       [ (module', replace dataDirMarker (below (dataDir configured)) text)
-      | module' <- lockComponentMissing component
-      , Just text <- [cabalModule configured module']
+      | (module', text) <- fst (cabalModules configured (scanMissing (lockComponentScan component)))
       ]
     configured = lockDescription packageLock
     packages = loadedPackages project
@@ -219,9 +220,6 @@ projected project aliased key (packageLock, component) name includes renames hol
         [ (renderUnitId (localUnitId unit), componentPackage (prettyShow (localUnitPackageName unit), localUnitComponent unit))
         | unit <- resolvedLocalComponents (loadedPlan project)
         ]
-    sourceDirs = case map prettyShow (hsSourceDirs original) of
-      [] -> ["."]
-      directories -> directories
     below path = case normalise (lockPackagePath packageLock </> path) of
       '.' : '/' : rest -> rest
       other -> other
@@ -248,7 +246,7 @@ projected project aliased key (packageLock, component) name includes renames hol
       | Dependency owner _ libraries <- targetBuildDepends original
       , prettyShow owner `elem` localPackages
       , libraryName' <- foldr (:) [] libraries
-      , let dependency = (prettyShow owner, case libraryName' of LMainLibName -> "lib"; LSubLibName sub -> "lib:" ++ prettyShow sub)
+      , let dependency = (prettyShow owner, libraryLabel libraryName')
       , dependency `notElem` included
       ]
     dependencyOn dependency = (\owner -> Dependency owner anyVersion mainLibSet) <$> parsed dependency
@@ -261,19 +259,14 @@ projected project aliased key (packageLock, component) name includes renames hol
               , buildTypeRaw = Just Simple
               , licenseRaw = licenseRaw configured
               }
-          named :: (value -> String) -> [value] -> Maybe value
-          named render values = listToMaybe [value | value <- values, render value == snd key]
           asMain library' = base {library = Just library' {libName = LMainLibName, libExposed = True, libVisibility = LibraryVisibilityPublic, signatures = [], exposedModules = exposedModules library' ++ exposedAliases, libBuildInfo = info}}
-       in maybe (Left ("projection: no component `" ++ snd key ++ "`")) Right . listToMaybe . concat $
-            [ [asMain library' | snd key == "lib", Just library' <- [library configured]]
-            , [asMain library' | Just library' <- [named (sublibraryName . libName) (subLibraries configured)]]
-            , [base {foreignLibs = [flib {foreignLibBuildInfo = info}]} | Just flib <- [named (("flib:" ++) . prettyShow . foreignLibName) (foreignLibs configured)]]
-            , [base {executables = [executable {buildInfo = info}]} | Just executable <- [named (("exe:" ++) . prettyShow . exeName) (executables configured)]]
-            , [base {testSuites = [suite {testBuildInfo = info}]} | Just suite <- [named (("test:" ++) . prettyShow . testName) (testSuites configured)]]
-            , [base {benchmarks = [bench {benchmarkBuildInfo = info}]} | Just bench <- [named (("bench:" ++) . prettyShow . benchmarkName) (benchmarks configured)]]
-            ]
-    sublibraryName LMainLibName = "lib"
-    sublibraryName (LSubLibName sub) = "lib:" ++ prettyShow sub
+       in case find ((== snd key) . prettyShow . componentName) (pkgComponents configured) of
+            Nothing -> Left ("projection: no component `" ++ snd key ++ "`")
+            Just (CLib library') -> Right (asMain library')
+            Just (CFLib flib) -> Right base {foreignLibs = [flib {foreignLibBuildInfo = info}]}
+            Just (CExe executable) -> Right base {executables = [executable {buildInfo = info}]}
+            Just (CTest suite) -> Right base {testSuites = [suite {testBuildInfo = info}]}
+            Just (CBench bench) -> Right base {benchmarks = [bench {benchmarkBuildInfo = info}]}
 
 parsed :: Parsec value => String -> Either String value
 parsed value = maybe (Left ("projection: invalid name `" ++ value ++ "`")) Right (simpleParsec value)
@@ -309,19 +302,8 @@ aliasOf owner original = "Projected.P_" ++ map underscore owner ++ "." ++ origin
 -- | The project's own settings, but for the packages it lists.
 projectText :: String -> String
 projectText settings =
-  unlines $
-    ["-- " ++ marker, "packages: " ++ projectionDirectory ++ "/*/*.cabal", ""] ++ go (lines settings)
-  where
-    go [] = []
-    go (line : rest)
-      | listsPackages line = go (dropWhile continues rest)
-      | otherwise = line : go rest
-    listsPackages line =
-      any (\field -> (field ++ ":") `isPrefixOf` filter (not . isSpace) (map toLower line)) ["packages", "optional-packages"]
-    continues line = all isSpace line || isSpace (head' line)
-    head' line = case line of
-      character : _ -> character
-      [] -> ' '
+  unlines ["-- " ++ marker, "packages: " ++ projectionDirectory ++ "/*/*.cabal", ""]
+    ++ withoutFields ["packages", "optional-packages"] settings
 
 -- | HLS uses one component for each file. The first to claim a path gets it.
 hieText :: [Projected] -> String
@@ -341,21 +323,3 @@ hieText items =
 -- | The first line of the files outside `projectionDirectory`, after the comment sign.
 marker :: String
 marker = "Written by `repent projection`; run it again after changing a .cabal file."
-
-dotToSlash :: Char -> Char
-dotToSlash '.' = '/'
-dotToSlash character = character
-
-replace :: String -> String -> String -> String
-replace old new = go
-  where
-    go [] = []
-    go text@(character : rest)
-      | old `isPrefixOf` text = new ++ go (drop (length old) text)
-      | otherwise = character : go rest
-
-splitOn :: Char -> String -> [String]
-splitOn separator value =
-  case break (== separator) value of
-    (part, _ : rest) -> part : splitOn separator rest
-    (part, []) -> [part]

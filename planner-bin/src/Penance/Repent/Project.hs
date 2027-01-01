@@ -1,8 +1,6 @@
 module Penance.Repent.Project
-  ( readProjectPackages
-  , readProjectIndexState
-  , readProjectConstraints
-  , readProjectAllowNewer
+  ( readProject
+  , readProjectPackages
   , matchGlob
   )
 where
@@ -11,15 +9,14 @@ import Control.Monad (forM)
 import qualified Data.ByteString as BS
 import Data.List (sort, sortOn)
 import qualified Data.Map.Strict as Map
-import qualified Data.Set as Set
 import Distribution.PackageDescription (PackageDescription (..), pkgName)
 import Distribution.Pretty (prettyShow)
-import Penance.BoundRelaxation (AllowNewer)
 import Penance.CabalProject (CabalProject (..), parseCabalProject)
 import Penance.Component (PackageLock (..), componentsFromDescription, configurePackage)
 import Penance.Error (throwCabalParseError, throwPlanError)
+import Penance.List (sortNub)
 import Penance.ResolvedPlan (ResolvedPlan (..), renderFlagAssignment)
-import Penance.Types (CompilerId, IndexState (..))
+import Penance.Types (CompilerId)
 import Penance.Utf8.IO (readUtf8File)
 import System.Directory
   ( doesDirectoryExist
@@ -35,13 +32,11 @@ import System.FilePath
   , takeFileName
   )
 
-readProjectPackages :: CompilerId -> ResolvedPlan -> FilePath -> IO [PackageLock]
-readProjectPackages compiler plan projectRoot = do
-  project <- readProject projectRoot
+readProjectPackages :: CompilerId -> ResolvedPlan -> FilePath -> CabalProject -> IO [PackageLock ()]
+readProjectPackages compiler plan projectRoot project = do
   required <- concat <$> traverse (expandProjectPackage projectRoot False) (defaultPackages project)
   optional <- concat <$> traverse (expandProjectPackage projectRoot True) (projectOptionalPackages project)
-  let packagePaths = sort (Set.toAscList (Set.fromList (required ++ optional)))
-  locks <- forM packagePaths $ \packagePath -> do
+  locks <- forM (sortNub (required ++ optional)) $ \packagePath -> do
     cabalFile <- findCabalFile projectRoot packagePath
     cabalBytes <- BS.readFile cabalFile
     let failure message = throwPlanError ("repent: " ++ cabalFile ++ ": " ++ message)
@@ -57,26 +52,7 @@ readProjectPackages compiler plan projectRoot = do
         , lockDescription = configured
         , lockComponents = componentsFromDescription configured
         }
-  pure (sortOnPackage locks)
-
-readProjectIndexState :: FilePath -> IO IndexState
-readProjectIndexState projectRoot = do
-  let path = projectRoot </> "cabal.project"
-  project <- readProject projectRoot
-  case projectIndexState project of
-    Just value -> pure (IndexState value)
-    Nothing ->
-      throwPlanError
-        ( "repent: no index-state was provided; add `index-state:` to "
-            ++ path
-            ++ " or set PENANCE_INDEX_STATE"
-        )
-
-readProjectConstraints :: FilePath -> IO [String]
-readProjectConstraints = fmap projectConstraints . readProject
-
-readProjectAllowNewer :: FilePath -> IO [AllowNewer]
-readProjectAllowNewer = fmap projectAllowNewer . readProject
+  pure (sortOn (prettyShow . pkgName . package . lockDescription) locks)
 
 readProject :: FilePath -> IO CabalProject
 readProject projectRoot = do
@@ -92,7 +68,7 @@ defaultPackages project =
 expandProjectPackage :: FilePath -> Bool -> FilePath -> IO [FilePath]
 expandProjectPackage projectRoot optional patternText = do
   matches <- expandPattern projectRoot (splitDirectories (normalise patternText))
-  let packagePaths = Set.toAscList . Set.fromList $ map packagePath matches
+  let packagePaths = sortNub (map packagePath matches)
   if null packagePaths && not optional
     then throwPlanError ("repent: cabal.project package pattern matched nothing: " ++ patternText)
     else pure packagePaths
@@ -183,6 +159,3 @@ makeRelativeProject packagePath cabalFile =
   if packagePath == "."
     then takeFileName cabalFile
     else packagePath </> takeFileName cabalFile
-
-sortOnPackage :: [PackageLock] -> [PackageLock]
-sortOnPackage = sortOn (prettyShow . pkgName . package . lockDescription)

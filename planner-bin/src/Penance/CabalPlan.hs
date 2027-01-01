@@ -24,15 +24,15 @@ import Data.Char (digitToInt, isHexDigit)
 import Data.List (isInfixOf, isPrefixOf, partition, sortOn)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
-import Distribution.Parsec (Parsec, simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Distribution.System (ClassificationStrictness (Compat), Platform (..), classifyArch, classifyOS)
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Version (Version)
-import Penance.Json (Json (..), parseJson)
+import Penance.Json (Json, parseJson)
+import Penance.Json.Decode (Fields, asObject, asString, optionalArray, optionalBoolMap, optionalMap, optionalObject, optionalString, optionalArray, requiredArray, requiredObject, requiredParsed, requiredString)
+import Penance.List (sortNub)
 import Penance.Repent.Patched (PatchedPackages, checkPatchedPackages, patchedConstraints, withPatchedRepository)
 import Penance.ResolvedPlan
-import Penance.Json.Decode (asObject, asString)
 import Penance.Types (CompilerId, IndexState, renderCompilerId, renderIndexState)
 import Penance.Utf8.IO (readUtf8File)
 import System.Directory
@@ -105,8 +105,10 @@ resolvePlan request = do
 
 decodeResolvedPlan :: CompilerId -> String -> Either String ResolvedPlan
 decodeResolvedPlan compiler contents = do
-  (platform, units) <- decodePlan compiler contents
-  externalPlanClosure platform units
+  (platform, units) <- inPlan (decodePlan compiler contents)
+  inPlan (externalPlanClosure platform units)
+  where
+    inPlan = either (Left . ("plan.json: " ++)) Right
 
 generatePlanJson :: CabalPlanRequest -> IO String
 generatePlanJson request =
@@ -145,49 +147,32 @@ generatePlanJson request =
 
 decodePlan :: CompilerId -> String -> Either String (Platform, [PlanUnit])
 decodePlan expectedCompiler contents = do
-  root <- parseJson contents >>= asObject "plan.json"
-  _cabalVersion <- stringField "cabal-version" root
-  compiler <- stringField "compiler-id" root
-  unlessEither
-    (compiler == renderCompilerId expectedCompiler)
-    ( "plan.json compiler mismatch: expected `"
-        ++ renderCompilerId expectedCompiler
-        ++ "`, got `"
-        ++ compiler
-        ++ "`"
-    )
+  root <- parseJson contents >>= asObject "the plan"
+  _cabalVersion <- requiredString "cabal-version" root
+  compiler <- requiredString "compiler-id" root
+  unless (compiler == renderCompilerId expectedCompiler) . Left $
+    "compiler mismatch: expected `" ++ renderCompilerId expectedCompiler ++ "`, got `" ++ compiler ++ "`"
   platform <-
     Platform
-      <$> (classifyArch Compat <$> stringField "arch" root)
-      <*> (classifyOS Compat <$> stringField "os" root)
-  unitValues <- arrayField "install-plan" root
-  units <- traverse decodePlanUnit unitValues
+      <$> (classifyArch Compat <$> requiredString "arch" root)
+      <*> (classifyOS Compat <$> requiredString "os" root)
+  units <- requiredArray "install-plan" decodePlanUnit root
   pure (platform, units)
 
 decodePlanUnit :: Json -> Either String PlanUnit
 decodePlanUnit value = do
   fields <- asObject "install-plan unit" value
-  unitType <- stringField "type" fields
-  identifier <- stringField "id" fields >>= mkUnitId
-  packageName <- parsedField "pkg-name" fields
-  packageVersion <- parsedField "pkg-version" fields
-  flags <- optionalBoolObjectField "flags" fields >>= flagAssignment
-  component <- optionalStringField "component-name" fields
-  depends <- optionalStringArrayField "depends" fields
-  executableDepends <- optionalStringArrayField "exe-depends" fields
-  instantiatedWith <- optionalStringObjectField "instantiated-with" fields
-  components <- optionalObjectField "components" fields >>= traverse decodePlanComponent
+  unitType <- requiredString "type" fields
+  identifier <- requiredString "id" fields >>= mkUnitId
+  packageName <- requiredParsed "pkg-name" fields
+  packageVersion <- requiredParsed "pkg-version" fields
+  flags <- optionalBoolMap "flags" fields >>= flagAssignment
+  component <- optionalString "component-name" fields
+  instantiations <- optionalMap "instantiated-with" decodeUnitId fields
+  components <- optionalObject "components" fields >>= traverse decodePlanComponent
   origin <- decodeOrigin unitType fields
-  directDependencies <- traverse mkUnitId depends
-  directExecutableDependencies <- traverse mkUnitId executableDepends
-  instantiations <-
-    traverse
-      (\(name, target) -> fmap (\targetUnitId -> (name, targetUnitId)) (mkUnitId target))
-      instantiatedWith
-  let dependencies = canonicalUnitIds (directDependencies ++ concatMap planComponentDependencies components)
-      executableDependencies =
-        canonicalUnitIds
-          (directExecutableDependencies ++ concatMap planComponentExecutableDependencies components)
+  dependencies <- optionalArray "depends" (decodeUnitId "depends") fields
+  executableDependencies <- optionalArray "exe-depends" (decodeUnitId "exe-depends") fields
   pure
     PlanUnit
       { unitId = identifier
@@ -196,8 +181,8 @@ decodePlanUnit value = do
       , unitFlags = flags
       , unitComponent = component
       , unitOrigin = origin
-      , unitDependencies = dependencies
-      , unitExecutableDependencies = executableDependencies
+      , unitDependencies = sortNub (dependencies ++ concatMap planComponentDependencies components)
+      , unitExecutableDependencies = sortNub (executableDependencies ++ concatMap planComponentExecutableDependencies components)
       , unitInstantiatedWith = sortOn fst instantiations
       , unitComponents = sortOn planComponentName components
       }
@@ -205,42 +190,44 @@ decodePlanUnit value = do
 decodePlanComponent :: (String, Json) -> Either String PlanComponent
 decodePlanComponent (name, value) = do
   fields <- asObject "install-plan component" value
-  dependencies <- optionalStringArrayField "depends" fields >>= traverse mkUnitId
-  executableDependencies <- optionalStringArrayField "exe-depends" fields >>= traverse mkUnitId
+  dependencies <- optionalArray "depends" (decodeUnitId "depends") fields
+  executableDependencies <- optionalArray "exe-depends" (decodeUnitId "exe-depends") fields
   pure
     PlanComponent
       { planComponentName = name
-      , planComponentDependencies = canonicalUnitIds dependencies
-      , planComponentExecutableDependencies = canonicalUnitIds executableDependencies
+      , planComponentDependencies = sortNub dependencies
+      , planComponentExecutableDependencies = sortNub executableDependencies
       }
 
-decodeOrigin :: String -> [(String, Json)] -> Either String PlanUnitOrigin
+decodeUnitId :: String -> Json -> Either String UnitId
+decodeUnitId name value = asString name value >>= mkUnitId
+
+decodeOrigin :: String -> Fields -> Either String PlanUnitOrigin
 decodeOrigin unitType fields =
   case unitType of
     "pre-existing" -> Right PreExistingPlanUnit
     "configured" -> do
-      style <- stringField "style" fields
+      style <- requiredString "style" fields
       case style of
         "local" -> Right LocalPlanUnit
         "global" -> decodeRepositorySource style fields
-        _ -> Left ("unsupported configured-unit style in plan.json: `" ++ style ++ "`")
+        _ -> Left ("unsupported configured-unit style: `" ++ style ++ "`")
     _ -> Left ("unsupported install-plan unit type: `" ++ unitType ++ "`")
 
-decodeRepositorySource :: String -> [(String, Json)] -> Either String PlanUnitOrigin
+decodeRepositorySource :: String -> Fields -> Either String PlanUnitOrigin
 decodeRepositorySource style fields = do
-  source <- objectField "pkg-src" fields
-  sourceType <- stringField "type" source
-  unlessEither
-    (sourceType == "repo-tar")
-    ("unsupported external package source in plan.json: `" ++ sourceType ++ "`")
-  repository <- objectField "repo" source
-  repositoryType <- stringField "type" repository
+  source <- requiredObject "pkg-src" fields
+  sourceType <- requiredString "type" source
+  unless (sourceType == "repo-tar") . Left $
+    ("unsupported external package source: `" ++ sourceType ++ "`")
+  repository <- requiredObject "repo" source
+  repositoryType <- requiredString "type" repository
   origin <-
     if repositoryType == "local-repo-no-index"
       then pure PatchedRepository
-      else RemoteRepository <$> stringField "uri" repository
-  sha256 <- HexSha256 <$> stringField "pkg-src-sha256" fields
-  cabalSha256 <- optionalStringField "pkg-cabal-sha256" fields
+      else RemoteRepository <$> requiredString "uri" repository
+  sha256 <- HexSha256 <$> requiredString "pkg-src-sha256" fields
+  cabalSha256 <- optionalString "pkg-cabal-sha256" fields
   pure (HackagePlanUnit style origin sha256 cabalSha256)
 
 externalPlanClosure :: Platform -> [PlanUnit] -> Either String ResolvedPlan
@@ -249,11 +236,11 @@ externalPlanClosure platform units =
   where
     unitsById = Map.fromList [(unitId unit, unit) | unit <- units]
     roots =
-      Set.toAscList . Set.fromList $
+      sortNub
         [ dependency
         | unit <- units
         , unitOrigin unit == LocalPlanUnit
-        , dependency <- unitDependencies unit ++ unitExecutableDependencies unit
+        , dependency <- allDependencies unit
         ]
 
     walk _ selected [] = Right selected
@@ -261,21 +248,12 @@ externalPlanClosure platform units =
       | Set.member identifier visited = walk visited selected remaining
       | otherwise =
           case Map.lookup identifier unitsById of
-            Nothing -> Left ("plan.json references missing unit `" ++ renderUnitId identifier ++ "`")
+            Nothing -> Left ("there is no unit `" ++ renderUnitId identifier ++ "`")
             Just unit ->
-              case unitOrigin unit of
-                LocalPlanUnit ->
-                  walk (Set.insert identifier visited) selected (allDependencies unit ++ remaining)
-                PreExistingPlanUnit ->
-                  walk
-                    (Set.insert identifier visited)
-                    (unit : selected)
-                    (allDependencies unit ++ remaining)
-                HackagePlanUnit _ _ _ _ ->
-                  walk
-                    (Set.insert identifier visited)
-                    (unit : selected)
-                    (allDependencies unit ++ remaining)
+              walk
+                (Set.insert identifier visited)
+                ([unit | unitOrigin unit /= LocalPlanUnit] ++ selected)
+                (allDependencies unit ++ remaining)
 
     allDependencies unit = unitDependencies unit ++ unitExecutableDependencies unit
 
@@ -292,7 +270,7 @@ externalPlanClosure platform units =
         ResolvedPlan
           { resolvedExternalUnits = externalUnits
           , resolvedLocalComponents = sortOn (\unit -> (localUnitPackageName unit, localUnitComponent unit)) components
-          , resolvedInstantiations = canonicalUnitIds (map localUnitId instantiated)
+          , resolvedInstantiations = sortNub (map localUnitId instantiated)
           , resolvedPlatform = platform
           , resolvedLocalFlags =
               Map.fromList
@@ -341,8 +319,6 @@ localComponentsFromPlan externalIds unit =
         , localUnitExternalExeDepends = filter (`Set.member` externalIds) executableDependencies
         }
 
-canonicalUnitIds :: [UnitId] -> [UnitId]
-canonicalUnitIds = Set.toAscList . Set.fromList
 
 externalUnitFromPlan :: PlanUnit -> Either String ExternalUnit
 externalUnitFromPlan unit = do
@@ -386,8 +362,7 @@ hackageTarballUrl repository name version = do
   case repository of
     PatchedRepository -> pure ()
     RemoteRepository uri ->
-      unlessEither
-        ("hackage.haskell.org" `isInfixOf` uri)
+      unless ("hackage.haskell.org" `isInfixOf` uri) . Left $
         ("penance.lock cannot represent non-Hackage repository `" ++ uri ++ "`")
   let packageId = prettyShow name ++ "-" ++ prettyShow version
   pure . HackageUrl $
@@ -400,7 +375,7 @@ hackageTarballUrl repository name version = do
 sha256Sri :: HexSha256 -> Either String String
 sha256Sri hash = do
   bytes <- decodeHex (renderHexSha256 hash)
-  unlessEither (length bytes == 32) "pkg-src-sha256 is not a 32-byte SHA-256 digest"
+  unless (length bytes == 32) (Left "pkg-src-sha256 is not a 32-byte SHA-256 digest")
   pure ("sha256-" ++ encodeBase64 bytes)
 
 decodeHex :: String -> Either String [Int]
@@ -438,83 +413,6 @@ encodeBase64 bytes =
 base64Digit :: Int -> Char
 base64Digit index =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" !! index
-
-arrayField :: String -> [(String, Json)] -> Either String [Json]
-arrayField name fields =
-  case lookup name fields of
-    Just (JsonArray values) -> Right values
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an array")
-    Nothing -> Left ("plan.json is missing field `" ++ name ++ "`")
-
-objectField :: String -> [(String, Json)] -> Either String [(String, Json)]
-objectField name fields =
-  case lookup name fields of
-    Just (JsonObject value) -> Right value
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an object")
-    Nothing -> Left ("plan.json is missing field `" ++ name ++ "`")
-
-optionalObjectField :: String -> [(String, Json)] -> Either String [(String, Json)]
-optionalObjectField name fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just (JsonObject value) -> Right value
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an object")
-
-optionalStringField :: String -> [(String, Json)] -> Either String (Maybe String)
-optionalStringField name fields =
-  case lookup name fields of
-    Nothing -> Right Nothing
-    Just JsonNull -> Right Nothing
-    Just (JsonString value) -> Right (Just value)
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be a string or null")
-
-optionalBoolObjectField :: String -> [(String, Json)] -> Either String [(String, Bool)]
-optionalBoolObjectField name fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just (JsonObject entries) -> traverse parseEntry entries
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an object")
-  where
-    parseEntry (key, JsonBool value) = Right (key, value)
-    parseEntry (key, _) = Left ("plan.json flag `" ++ key ++ "` must be boolean")
-
-optionalStringObjectField :: String -> [(String, Json)] -> Either String [(String, String)]
-optionalStringObjectField name fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just JsonNull -> Right []
-    Just (JsonObject entries) -> traverse parseEntry entries
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an object or null")
-  where
-    parseEntry (key, JsonString value) = Right (key, value)
-    parseEntry (key, _) = Left ("plan.json field `" ++ name ++ "." ++ key ++ "` must be a string")
-
-stringField :: String -> [(String, Json)] -> Either String String
-stringField name fields =
-  case lookup name fields of
-    Just (JsonString value) -> Right value
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be a string")
-    Nothing -> Left ("plan.json is missing field `" ++ name ++ "`")
-
-parsedField :: Parsec a => String -> [(String, Json)] -> Either String a
-parsedField name fields = do
-  value <- stringField name fields
-  case simpleParsec value of
-    Just parsed -> Right parsed
-    Nothing -> Left ("plan.json field `" ++ name ++ "` is invalid: `" ++ value ++ "`")
-
-optionalStringArrayField :: String -> [(String, Json)] -> Either String [String]
-optionalStringArrayField name fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just (JsonArray values) -> traverse parseString values
-    Just _ -> Left ("plan.json field `" ++ name ++ "` must be an array")
-  where
-    parseString value = asString ("plan.json field `" ++ name ++ "` item") value
-
-unlessEither :: Bool -> String -> Either String ()
-unlessEither condition message =
-  unless condition (Left message)
 
 readStrictFile :: FilePath -> IO String
 readStrictFile path = do

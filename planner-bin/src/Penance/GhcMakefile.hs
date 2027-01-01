@@ -1,7 +1,6 @@
 module Penance.GhcMakefile
   ( ModuleDep (..)
   , moduleGraphFromMakefile
-  , moduleOrderFromMakefile
   )
 where
 
@@ -10,8 +9,8 @@ import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (intercalate, isSuffixOf)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (mapMaybe)
-import qualified Data.Set as Set
 import Penance.Error (throwGraphError)
+import Penance.List (sortNub)
 import Penance.Utf8.IO (readUtf8File)
 import System.Directory (doesFileExist)
 
@@ -34,10 +33,6 @@ data ModuleDep = ModuleDep
   , moduleSourceDeps :: [FilePath]
   }
   deriving (Eq, Show)
-
-moduleOrderFromMakefile :: FilePath -> IO [FilePath]
-moduleOrderFromMakefile makefile =
-  map moduleSource <$> moduleGraphFromMakefile makefile
 
 moduleGraphFromMakefile :: FilePath -> IO [ModuleDep]
 moduleGraphFromMakefile makefile = do
@@ -72,7 +67,7 @@ moduleGraphFromMakefile makefile = do
   pure
     [ ModuleDep
         { moduleSource = source
-        , moduleHiDeps = uniqueSorted (Map.findWithDefault [] source depsBySource)
+        , moduleHiDeps = sortNub (Map.findWithDefault [] source depsBySource)
         , moduleSourceDeps = sourceDeps source (Map.findWithDefault [] source depsBySource) sourceByHi
         }
     | source <- order
@@ -142,7 +137,7 @@ topoSort makefile sourceByHi depsBySource =
     graphNode source =
       ( source
       , source
-      , uniqueSorted
+      , sortNub
           [ dependencySource
           | hi <- Map.findWithDefault [] source depsBySource
           , Just dependencySource <- [Map.lookup hi sourceByHi]
@@ -194,16 +189,12 @@ generatedHi object
 
 sourceDeps :: FilePath -> [FilePath] -> Map.Map FilePath FilePath -> [FilePath]
 sourceDeps source hiDeps sourceByHi =
-  uniqueSorted
+  sortNub
     [ depSource
     | hi <- hiDeps
     , Just depSource <- [Map.lookup hi sourceByHi]
     , depSource /= source
     ]
-
-uniqueSorted :: Ord a => [a] -> [a]
-uniqueSorted =
-  Set.toAscList . Set.fromList
 
 stripTrailingCR :: String -> String
 stripTrailingCR line =

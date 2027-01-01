@@ -34,20 +34,16 @@ let
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME"
 
+        ${import ./hls-typecheck.nix}
         # Checks every module from a directory that is not the project's, since
         # an editor may start HLS anywhere, and with no Cabal to fall back on.
         typecheck() {
           mkdir -p "$TMPDIR/bin"
           printf '#!${pkgs.runtimeShell}\necho "HLS ran Cabal" >&2\nexit 1\n' > "$TMPDIR/bin/cabal"
           chmod +x "$TMPDIR/bin/cabal"
-          find "$PWD" -name '*.hs' -not -path '*/dist-penance/*' | sort > "$TMPDIR/sources"
-          (cd / && PATH="$TMPDIR/bin:$PATH" timeout 300 haskell-language-server typecheck $(cat "$TMPDIR/sources")) > hls.log 2>&1 || {
-            cat hls.log >&2
-            return 1
-          }
-          # HLS counts a file with type errors as one that worked.
-          if grep -A 3 DiagnosticSeverity_Error hls.log >&2; then return 1; fi
-          grep "($(wc -l < "$TMPDIR/sources") files\? worked, 0 files failed)" hls.log
+          local sources
+          sources="$(find "$PWD" -name '*.hs' -not -path '*/dist-penance/*' | sort)"
+          (cd / && PATH="$TMPDIR/bin:$PATH" && hls_typecheck $sources)
         }
         ${script}
         touch "$out"
@@ -78,7 +74,7 @@ pkgs.linkFarm "penance-hie" {
       echo "HLS missed a type error" >&2
       exit 1
     fi
-    grep -A 9 'render/src/Render.hs' hls.log | grep -q DiagnosticSeverity_Error
+    grep -A 9 'render/src/Render.hs' "$TMPDIR/hls.log" | grep -q DiagnosticSeverity_Error
   '';
 
   # 120 modules, with splices that run Hackage packages.

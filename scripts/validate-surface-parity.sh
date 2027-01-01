@@ -15,6 +15,7 @@ component_kinds="${PENANCE_SURFACE_COMPONENT_KINDS:-}"
 mkdir -p "$out_dir"
 
 if [[ -n "$component_kinds" ]]; then
+  # shellcheck disable=SC2086 # A list of words.
   kind_filter_json="$(printf '%s\n' $component_kinds | jq -R . | jq -s .)"
 else
   kind_filter_json="[]"

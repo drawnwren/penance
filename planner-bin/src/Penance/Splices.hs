@@ -147,7 +147,7 @@ parseSource source
   -- Preprocessors decide what these mean.
   | takeExtension (sourcePath source) /= ".hs" = Nothing
   | otherwise = do
-      text <- either (const Nothing) Just (decodeUtf8 (BS.unpack (sourceBytes source)))
+      text <- either (const Nothing) Just (decodeUtf8 (sourceBytes source))
       tokens <- lexer ("QuasiQuotes" `elem` sourceExtensions source) text
       -- A pragma can stand between any two declarations.
       (exported, body) <- moduleHeader (declarations [token | token <- tokens, not (isAnnotation (tokenKind token))])

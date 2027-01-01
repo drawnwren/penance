@@ -7,16 +7,16 @@
 }:
 let
   src = ../../tests/fixtures/allow-newer;
-  lock = builtins.fromJSON (builtins.readFile (src + "/penance.lock"));
+  inherit (import ./lock.nix { inherit lib; }) readLock unitNamed;
+  lock = readLock src;
   projectWith =
     lockOverride:
     penanceLib.penanceProject {
       inherit src lockOverride;
       hackageNix = src + "/nix/penance-hackage";
     };
-  unitNamed = name: lib.findFirst (unit: unit.name == name) (throw "no ${name}") lock.externalUnits;
   externalOf =
-    project: name: project.packages.allow-newer.externalPackages.${(unitNamed name).unitId};
+    project: name: project.packages.allow-newer.externalPackages.${(unitNamed name lock).unitId};
   editRelaxed =
     edit:
     projectWith (
@@ -44,6 +44,18 @@ let
       ) unit.relaxedBounds;
     }
   );
+  # A shared package set with a relaxed bound, and the hash that `repent
+  # --package-set-out` wrote to the lock for it.
+  sharing = penanceLib.penanceProject {
+    inherit src;
+    lockOverride = lock // {
+      packageSetHash = "sha256:56eafe476faaca7e71ea198546da55ff8afc2d5d581e573616df57fe4d055a64";
+    };
+    packageSet = penanceLib.packageSet {
+      source = src + "/package-set.nix";
+      hackageNix = src + "/nix/penance-hackage";
+    };
+  };
   # Nix's own `patches`, on top of the relaxed bounds.
   patchedProject = penanceLib.penanceProject {
     inherit src;
@@ -69,7 +81,7 @@ let
         hackageNix = src + "/nix/penance-hackage";
         overrides.record-sop = { };
       }) "records-sop").drvPath;
-  failureOf = build: pkgs.testers.testBuildFailure build;
+  failureOf = import ./build-failure.nix pkgs;
 
   undeclared = builtins.tryEval (projectWith (removeAttrs lock [ "allowNewer" ])).compiler;
   undeclaredPackages = builtins.tryEval (
@@ -111,6 +123,7 @@ pkgs.runCommand "penance-allow-newer-proof"
   }
   ''
     test "$(${project.packages.allow-newer.components."exe:allow-newer"}/bin/allow-newer)" = relaxed
+    test "$(${sharing.packages.allow-newer.components."exe:allow-newer"}/bin/allow-newer)" = relaxed
     test "$(${
       patchedProject.packages.allow-newer.components."exe:allow-newer"
     }/bin/allow-newer)" = relaxed

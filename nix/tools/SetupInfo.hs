@@ -1,7 +1,8 @@
 {-# LANGUAGE CPP #-}
 
--- | Write what a configured package's setup script decided, as GHC response
--- files. Compiled against the script's own Cabal, whose format `setup-config` has.
+-- | Write what a configured package's setup script decided, one setting on each
+-- line of a file, for `nix/component.nix`. Compiled against the script's own
+-- Cabal, whose format `setup-config` has.
 --
 -- usage: setup-info DIST OUTPUT [FILE.buildinfo]
 module Main (main) where
@@ -44,20 +45,16 @@ main = do
 write :: FilePath -> (String, BuildInfo) -> IO ()
 write output (component, info) = do
   let file extension = writeFile (output </> component ++ "." ++ extension) . unlines
-      includes = map path (includeDirs info)
-      libraryDirs = map path (extraLibDirs info)
-  file "ghc" . map quote $
-    map ("-I" ++) includes
-      ++ map (("-X" ++) . prettyShow) (defaultExtensions info)
-      ++ cppOptions info
-      ++ map ("-optc" ++) (ccOptions info)
-      ++ hcOptions GHC info
-  file "cc" . map quote $ map ("-optc-I" ++) includes ++ map ("-optc" ++) (ccOptions info)
-  file "ld" . map quote $
-    map ("-L" ++) libraryDirs ++ map ("-l" ++) (extraLibs info) ++ map ("-optl" ++) (ldOptions info)
-  file "c-sources" (map path (cSources info))
+  file "include-dirs" (map path (includeDirs info))
+  file "ghc-options" (hcOptions GHC info)
+  file "haskell" (map (("-X" ++) . prettyShow) (usedExtensions info) ++ map ("-optP" ++) (cppOptions info))
+  file "foreign" $
+    map ("-optc" ++) (ccOptions info) ++ map ("-optcxx" ++) (cxxOptions info) ++ map ("-opta" ++) (asmOptions info)
+  file "foreign-sources" $
+    map path (cSources info) ++ map path (cxxSources info) ++ map path (asmSources info) ++ map path (cmmSources info)
+  file "cmm" (map ("-optP" ++) (cppOptions info) ++ cmmOptions info)
   file "extra-libraries" (extraLibs info)
-  file "library-dirs" libraryDirs
+  file "library-dirs" (map path (extraLibDirs info))
   file "ld-options" (ldOptions info)
   where
 #if MIN_VERSION_Cabal(3,14,0)
@@ -65,7 +62,4 @@ write output (component, info) = do
 #else
     path = id
 #endif
-    quote argument = "\"" ++ concatMap escape argument ++ "\""
-    escape character
-      | character `elem` "\\\"" = ['\\', character]
-      | otherwise = [character]
+

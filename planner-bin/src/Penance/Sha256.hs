@@ -28,7 +28,7 @@ newtype NixBase32Sha256 = NixBase32Sha256 String
   deriving (Eq, Ord, Show)
 
 nixBase32Sha256 :: String -> NixBase32Sha256
-nixBase32Sha256 = NixBase32Sha256 . encodeNixBase32 . sha256 . encodeUtf8
+nixBase32Sha256 = NixBase32Sha256 . encodeNixBase32 . sha256 . BS.unpack . encodeUtf8
 
 renderNixBase32Sha256 :: NixBase32Sha256 -> String
 renderNixBase32Sha256 (NixBase32Sha256 digest) = digest
@@ -37,7 +37,7 @@ sha256HexBytes :: BS.ByteString -> String
 sha256HexBytes = sha256HexWords . BS.unpack
 
 sha256Hex :: String -> String
-sha256Hex = sha256HexWords . encodeUtf8
+sha256Hex = sha256HexWords . BS.unpack . encodeUtf8
 
 sha256HexWords :: [Word8] -> String
 sha256HexWords = concatMap hexByte . sha256

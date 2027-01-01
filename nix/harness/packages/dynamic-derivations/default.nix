@@ -3,7 +3,6 @@
   benchSrc,
   hsBootThSrc,
   loweredProject,
-  mkPenanceModuleGranularBench,
   moduleCutoff30Src,
   penanceBenchViaLock,
   penanceLib,
@@ -27,7 +26,7 @@ let
     name:
     {
       corruptChildJson ? false,
-      nondeterministic ? false,
+
       childName ? "penance-probe-planner",
       plannerRunSalt ? "",
       messageSuffix ? "",
@@ -53,14 +52,7 @@ let
           else
             ""
         }
-        ${
-          if nondeterministic then
-            ''
-              message="$message $RANDOM"
-            ''
-          else
-            ""
-        }
+
         child_json="$TMPDIR/penance-probe-child.json"
         case "$message" in
           *\"*|*\\*)
@@ -240,12 +232,6 @@ let
   penanceProbePlannerCorrupt = mkPenanceProbePlanner "penance-probe-planner-corrupt.drv" {
     corruptChildJson = true;
   };
-  penanceProbePlannerNondeterministic =
-    mkPenanceProbePlanner "penance-probe-planner-nondeterministic.drv"
-      {
-        childName = "penance-probe-planner-nondeterministic";
-        nondeterministic = true;
-      };
   penanceProbePlannerDeterminismA = mkPenanceProbePlanner "penance-probe-planner-determinism.drv" {
     childName = "penance-probe-planner-determinism";
     plannerRunSalt = "${probeDeterminismSalt}-a";
@@ -341,12 +327,7 @@ let
             echo "linked penance-ca-toy" >&2
           '';
     };
-  penanceCaCutoffToyGraph = mkCaCutoffToy caCutoffToySrc;
-  penanceCaCutoffToyA = penanceCaCutoffToyGraph.a;
-  penanceCaCutoffToyB = penanceCaCutoffToyGraph.b;
-  penanceCaCutoffToyC = penanceCaCutoffToyGraph.c;
-  penanceCaCutoffToy = penanceCaCutoffToyGraph.link;
-  penanceModuleGranularBench = mkPenanceModuleGranularBench "penance-module-granular-bench";
+  penanceCaCutoffToy = (mkCaCutoffToy caCutoffToySrc).link;
   # Program builds through penanceProject's public module mode.
   mkModuleProgram =
     src: package: component:
@@ -384,6 +365,11 @@ let
       inherit (pkgs) lib;
     }).module;
   penanceModuleDependencies = import ../../module-dependencies.nix {
+    inherit (pkgs) lib;
+    inherit pkgs penanceLib;
+  };
+  penanceSameAsCabalModule = import ../../same-as-cabal.nix {
+    mode = "module";
     inherit (pkgs) lib;
     inherit pkgs penanceLib;
   };
@@ -433,98 +419,33 @@ let
             converged: true
           }' > "$out/proof.json"
       '';
-  penanceHsBootThClassificationProof =
-    pkgs.runCommand "penance-hs-boot-th-classification-proof"
-      {
-        nativeBuildInputs = [
-          benchHpkgs.ghc
-          plannerBin
-          pkgs.coreutils
-          pkgs.findutils
-          pkgs.jq
-        ];
-      }
-      ''
-        set -euo pipefail
-        mkdir -p "$out/bin" "$out/nix-support" make-build
-        cp -R ${hsBootThSrc} source
-        chmod -R u+w source
-        cd source
-
-        dep_flags=(
-          -dep-suffix ""
-          -include-pkg-deps
-          -isrc
-          -iapp
-          -odir ../make-build
-          -hidir ../make-build
-          -package template-haskell
-        )
-        ghc -M "''${dep_flags[@]}" -dep-makefile "$out/module-deps.mk" app/Main.hs src/Cycle/*.hs src/TH/*.hs
-        penance-plan module-plan \
-          --makefile "$out/module-deps.mk" \
-          --lock ${pkgs.writeText "hs-boot-th-lowered.json" (builtins.toJSON (loweredProject hsBootThSrc))} \
-          --component exe:hs-boot-th \
-          --out "$out/module-plan.json"
-
-        jq -e '
-          (.modules | map(.source)) as $sources
-          | ($sources | index("src/Cycle/A.hs-boot")) as $boot
-          | ($sources | index("src/Cycle/B.hs")) as $cycleB
-          | ($sources | index("src/Cycle/A.hs")) as $cycleA
-          | ($boot != null and $cycleB != null and $cycleA != null and $boot < $cycleB and $cycleB < $cycleA)
-          and any(.modules[]; .source == "src/TH/Splice.hs" and .db == "dbFull")
-          and any(.modules[]; .source == "src/TH/Sibling.hs" and .db == "dbIface")
-          and any(.modules[]; .source == "src/TH/Dep.hs" and .db == "dbIface")
-          and any(.modules[]; .source == "src/Cycle/A.hs-boot" and .deps == [])
-        ' "$out/module-plan.json" >/dev/null
-
-        cd ..
-        ln -s ${penanceHsBootThDyndrv}/bin/hs-boot-th "$out/bin/hs-boot-th"
-        "$out/bin/hs-boot-th" > "$out/output.txt"
-        grep -qx "hs-boot-th:42:base:dep-v1:splice:base:dep-v1:sibling" "$out/output.txt"
-        cat > "$out/nix-support/hs-boot-th-classification.json" <<'JSON'
-        {"schema":"penance/hs-boot-th-classification/1","hsBootOrder":"boot-before-source-cycle","thModule":"src/TH/Splice.hs","thDb":"dbFull","siblingDb":"dbIface","depBodyEditScenario":"M4-hs-boot-th-dep-body-edit"}
-        JSON
-      '';
 in
 {
-  inherit
-    probePlannerPayload
-    probeAddPathPayload
-    probeDeterminismSalt
-    caCutoffToySrc
-    mkPenanceProbePlanner
-    mkPenanceAddPathPlanner
-    penanceProbePlanner
-    penanceProbePlannerCorrupt
-    penanceProbePlannerNondeterministic
-    penanceProbePlannerDeterminismA
-    penanceProbePlannerDeterminismB
-    penanceProbePlannerDeterminismBadA
-    penanceProbePlannerDeterminismBadB
-    penanceProbePlannerConsumer
-    penanceAddPathPlanner
-    penanceAddPathConsumer
-    mkCaCutoffToy
-    penanceCaCutoffToyGraph
-    penanceCaCutoffToyA
-    penanceCaCutoffToyB
-    penanceCaCutoffToyC
-    penanceCaCutoffToy
-    penanceModuleGranularBench
-    penanceBenchDyndrvPlanner
-    penanceBenchDyndrvPlannerRepeat
-    penanceBenchDyndrv
-    penanceDyndrvEmissionProof
-    penanceGranularityEquivalence
-    penanceCustomSetupDyndrv
-    penanceGeneratedModulesDyndrv
-    penanceModuleDependencies
-    penanceModuleCutoff30DyndrvPlanner
-    penanceModuleCutoff30Dyndrv
-    penanceHsBootThDyndrvPlanner
-    penanceHsBootThDyndrv
-    penanceHsBootThClassificationProof
-    ;
+  packages = {
+    inherit
+      penanceAddPathConsumer
+      penanceAddPathPlanner
+      penanceBenchDyndrv
+      penanceBenchDyndrvPlanner
+      penanceCaCutoffToy
+      penanceCustomSetupDyndrv
+      penanceDyndrvEmissionProof
+      penanceGeneratedModulesDyndrv
+      penanceGranularityEquivalence
+      penanceHsBootThDyndrv
+      penanceHsBootThDyndrvPlanner
+      penanceModuleCutoff30Dyndrv
+      penanceModuleCutoff30DyndrvPlanner
+      penanceModuleDependencies
+      penanceProbePlanner
+      penanceProbePlannerConsumer
+      penanceProbePlannerCorrupt
+      penanceProbePlannerDeterminismA
+      penanceProbePlannerDeterminismB
+      penanceProbePlannerDeterminismBadA
+      penanceProbePlannerDeterminismBadB
+      penanceSameAsCabalModule
+      ;
+  };
+  scope = { };
 }

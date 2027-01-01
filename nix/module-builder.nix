@@ -4,25 +4,16 @@
 {
   lib,
   pkgs,
-  penancePlanner,
-  ifaceCanonicalizerFor,
-  stdDevGhcOptions,
-  sanitizeName,
-  shellArrayLines,
-  componentFlagValues,
-  componentExtensionFlags,
-  componentCabalGhcOptions,
+  componentBinName,
+  componentContext,
   componentDependencyNames,
-  componentHaskellForeignFlags,
-  componentHoles,
-  componentOtherFiles,
-  componentSourceProjection,
-  componentCCompileFlags,
-  componentLinkFlags,
-  contentAddressedAttrs,
-  packageSetup,
+  ifaceCanonicalizerFor,
+  linkersFor,
+  modulePath,
+  packageFiles,
+  penancePlanner,
   runtimeWrapperArgsFor,
-  generatedSourceDirs,
+  ...
 }:
 
 {
@@ -40,189 +31,107 @@
   dependencyOptions,
 }:
 let
-  componentBuilds = packageBuilds.${pkg.name}.components;
   ownLibrary = lib.findFirst (candidate: candidate.name == "lib") null pkg.components;
-  present = value: value != null && value != [ ];
-  usesMixins =
-    item:
-    componentHoles item != [ ]
-    || present (item.instantiations or null)
-    || present (item.mixins or null);
+  usesMixins = item: item.holes != [ ] || item.instantiations != [ ] || item.mixins != [ ];
 
   # The package's own library is compiled along with the program, one derivation
   # per module, if one list of flags fits both and it needs nothing but Haskell.
-  agree =
-    field:
-    lib.sort lib.lessThan (ownLibrary.${field} or [ ])
-    == lib.sort lib.lessThan (component.${field} or [ ]);
-  setup = packageSetup {
-    inherit
-      hpkgs
-      externalContext
-      srcPath
-      pkg
-      packageBuilds
-      dependencyOptions
-      ;
-  };
-  setupFlags =
-    extension:
-    lib.optional (setup != null) "@${setup}/flags/${sanitizeName component.name}.${extension}";
-  # A directory of the package's files, with those its setup script made.
-  withSetup =
-    files:
-    if setup == null then
-      files
-    else
-      pkgs.runCommand "penance-${sanitizeName pkg.name}-files" contentAddressedAttrs ''
-        cp -R ${files} "$out"
-        chmod -R u+w "$out"
-        cp -R ${setup}/source/. "$out"
-      '';
+  # A field that is not in one of these lists keeps them apart.
+  separateFields = [
+    "name"
+    "unitId"
+    "kind"
+    "main"
+    "signatures"
+    "needsFullDb"
+    "spliceDepends"
+  ];
+  mergedFields = [
+    "dependencies"
+    "extraFiles"
+    "externalDepends"
+    "externalExeDepends"
+    "generated"
+    "modules"
+    "sourceDirs"
+  ];
+  sharedFields = [
+    "ccOptions"
+    "cppOptions"
+    "defaultExtensions"
+    "defaultLanguage"
+    "ghcOptions"
+    "hsc2hsOptions"
+    "includeDirs"
+    "includes"
+    "installIncludes"
+  ];
   compilesLibrary =
     ownLibrary != null
-    && setup == null
+    && !(pkg ? setup)
     && builtins.elem pkg.name (componentDependencyNames component)
     && !(usesMixins ownLibrary)
     && !(usesMixins component)
-    && !(builtins.any (field: present (ownLibrary.${field} or null)) [
-      "cSources"
-      "ldOptions"
-      "extraLibs"
-      "extraLibDirs"
-      "frameworks"
-      "extraFrameworkDirs"
-    ])
-    && ownLibrary.defaultLanguage or null == component.defaultLanguage or null
-    && agree "defaultExtensions"
-    && agree "ghcOptions"
-    && agree "cppOptions"
-    && agree "includeDirs"
-    && agree "includes";
-  components = lib.optional compilesLibrary ownLibrary ++ [ component ];
-  # Everything the compiled modules may import from other libraries.
-  imports = component // {
-    dependencies = builtins.filter (
-      dependency:
-      !(compilesLibrary && componentDependencyNames { dependencies = [ dependency ]; } == [ pkg.name ])
-    ) (lib.unique (lib.concatMap (item: item.dependencies or [ ]) components));
-    externalDepends = lib.unique (lib.concatMap (item: item.externalDepends or [ ]) components);
+    && lib.all (field: ownLibrary.${field} == component.${field}) sharedFields
+    && lib.all (
+      field:
+      ownLibrary.${field} == [ ] || builtins.elem field (separateFields ++ mergedFields ++ sharedFields)
+    ) (builtins.attrNames ownLibrary);
+  # The program with that library as one component.
+  merged =
+    component
+    // lib.optionalAttrs compilesLibrary (
+      lib.genAttrs mergedFields (field: lib.unique (ownLibrary.${field} ++ component.${field}))
+      // {
+        dependencies = builtins.filter (
+          dependency: componentDependencyNames { dependencies = [ dependency ]; } != [ pkg.name ]
+        ) (lib.unique (ownLibrary.dependencies ++ component.dependencies));
+      }
+    );
+  context = componentContext {
+    inherit
+      hpkgs
+      srcPath
+      pkg
+      packageBuilds
+      externalContext
+      dependencyOptions
+      ghcOptions
+      ;
+    component = merged;
   };
-  flagValuesFor =
-    localDbAttr:
-    componentFlagValues {
-      inherit
-        externalContext
-        pkg
-        componentBuilds
-        packageBuilds
-        localDbAttr
-        ;
-      component = imports;
-    };
   # Modules without splices see only interfaces of other libraries.
-  ifaceValues = flagValuesFor "dbIface";
-  fullValues = flagValuesFor "dbFull";
+  ifaceValues = context.flagValues { localDbAttr = "dbIface"; };
+  fullValues = context.flagValues { localDbAttr = "dbFull"; };
   packageInputs =
     values:
     map (unitId: externalContext.slices.${unitId}) values.closureHackageUnitIds
     ++ values.localDbs
-    ++ map lib.getDev buildInputs
-    ++ map lib.getBin nativeBuildInputs
-    ++ lib.optional (setup != null) setup;
-  ghcFlags =
-    values:
-    values.flags
-    ++ componentExtensionFlags component
-    ++ componentHaskellForeignFlags component
-    ++ map (input: "-I${lib.getDev input}/include") buildInputs
-    ++ stdDevGhcOptions
-    ++ componentCabalGhcOptions component
-    ++ setupFlags "ghc"
-    ++ ghcOptions;
-  inputArguments =
-    option: values: lib.concatMapStringsSep " " (input: "${option} ${input}") (packageInputs values);
-  packageRoot = if pkg.path == "." then srcPath else srcPath + "/${pkg.path}";
-  sourceDirs =
-    lib.unique (lib.concatMap (item: item.sourceDirs or [ "." ]) components)
-    ++ lib.concatMap (
-      item:
-      generatedSourceDirs {
-        inherit
-          hpkgs
-          externalContext
-          srcPath
-          pkg
-          setup
-          ;
-        component = item;
-        inherit (dependencyOptions) buildInputs;
-      }
-    ) components;
-  # Modules are not compiled in a standard environment, which would bring these.
-  buildInputs = lib.closePropagation dependencyOptions.buildInputs;
-  inherit (dependencyOptions) nativeBuildInputs;
+    ++ map lib.getDev context.buildInputs
+    ++ map lib.getBin context.nativeBuildInputs
+    ++ context.settings;
 
-  # Only for the last step.
-  foreignSource = withSetup (
-    componentSourceProjection srcPath pkg (component // { sourceDirs = [ ]; })
-  );
-  cObjects =
-    pkgs.runCommand "penance-${sanitizeName pkg.name}-${sanitizeName component.name}-c-objects"
-      (
-        {
-          nativeBuildInputs = [ hpkgs.ghc ] ++ nativeBuildInputs;
-          inherit (dependencyOptions) buildInputs;
-        }
-        // contentAddressedAttrs
-      )
-      ''
-        mkdir "$out"
-        cd ${foreignSource}
-        c_flags=(
-        ${shellArrayLines (
-          componentCCompileFlags component
-          ++ map (input: "-optc-I${lib.getDev input}/include") buildInputs
-          ++ setupFlags "cc"
-        )}
-        )
-        ${lib.concatStrings (
-          lib.imap0 (index: source: ''
-            ghc -c "''${c_flags[@]}" ${lib.escapeShellArg source} -o "$out/${toString index}.o"
-          '') (component.cSources or [ ])
-        )}
-        ${lib.optionalString (setup != null) ''
-          : > "$out/extra"
-          index=0
-          while IFS= read -r c_source; do
-            ghc -c "''${c_flags[@]}" "$c_source" -o "$out/setup-$index.o"
-            printf '"%s"\n' "$out/setup-$index.o" >> "$out/extra"
-            index=$((index + 1))
-          done < ${setup}/flags/${sanitizeName component.name}.c-sources
-        ''}
-      '';
-  hasCSources = present (component.cSources or null) || setup != null;
-  linkFlags =
-    lib.imap0 (index: _: "${cObjects}/${toString index}.o") (component.cSources or [ ])
-    ++ lib.optional (setup != null) "@${cObjects}/extra"
-    ++ componentLinkFlags foreignSource component
-    ++ setupFlags "ld"
-    ++ lib.concatMap (input: [
-      "-L${lib.getLib input}/lib"
-      "-optl-Wl,-rpath,${lib.getLib input}/lib"
-    ]) buildInputs;
-  linkInputs =
-    lib.optional hasCSources cObjects
-    ++ lib.optional (setup != null) setup
-    ++ lib.optional (componentLinkFlags foreignSource component != [ ]) foreignSource
-    ++ map lib.getLib buildInputs;
-  runtimeWrapperArgs = runtimeWrapperArgsFor dependencyOptions;
-
+  # Runs in a derivation of its own, with the modules that have a `foreign export`
+  # in `stubs`.
+  foreignScript = pkgs.writeText "penance-${context.name}-foreign.sh" ''
+    ${context.enterSource context.otherFiles}
+    ${context.setFlags ifaceValues}
+    for module in $stubs; do
+      (cd "$module" && find . -name '*_stub.h' -exec cp --parents -t "$OLDPWD/../build" {} +)
+    done
+    ${context.compileForeign}
+    cp -R ../foreign-build "$out"
+  '';
   # What a splice, `#include` or `capi` import may read.
-  otherFiles = withSetup (componentOtherFiles srcPath pkg components);
-  rootModules = lib.concatMap (item: item.modules or [ ]) components;
-  binName = lib.last (lib.splitString ":" component.name);
-  name = "penance-${sanitizeName pkg.name}-${sanitizeName component.name}-dyndrv";
+  moduleFiles = context.withSetup (packageFiles {
+    inherit srcPath pkg;
+    name = "files";
+    components = [ merged ];
+    modules = false;
+  });
+  binName = componentBinName component;
+  runtimeWrapperArgs = runtimeWrapperArgsFor dependencyOptions;
+  name = "penance-${context.name}-dyndrv";
 
   toolDrvs = [
     pkgs.bash
@@ -230,8 +139,29 @@ let
     pkgs.coreutils
     pkgs.findutils
     pkgs.gnugrep
+    pkgs.gnused
     (ifaceCanonicalizerFor lock.compiler)
   ];
+  settingsFile = pkgs.writeText "${name}-settings.json" (
+    builtins.toJSON {
+      inherit (pkgs.stdenv.hostPlatform) system;
+      nix = "${pkgs.nix}/bin/nix";
+      bash = "${pkgs.bash}/bin/bash";
+      path = lib.makeBinPath (toolDrvs ++ context.nativeBuildInputs);
+      program = binName;
+      runProgram = runExecutables && runtimeWrapperArgs == [ ];
+      tools = map (tool: builtins.unsafeDiscardStringContext tool.drvPath) toolDrvs;
+      ifaceInputs = packageInputs ifaceValues;
+      fullInputs = packageInputs fullValues;
+      libraryPath = lib.concatStringsSep ":" fullValues.localDynamicLibraryDirs;
+      files = moduleFiles;
+      foreignScript = if context.hasForeignSources then foreignScript else null;
+      linkInputs =
+        linkersFor hpkgs.ghc
+        ++ lib.optional (context.extraLibDirs ++ context.extraFrameworkDirs != [ ]) context.otherFiles
+        ++ map lib.getLib context.buildInputs;
+    }
+  );
   recursiveNixConfig = pkgs.writeTextDir "nix.conf" ''
     experimental-features = nix-command flakes ca-derivations dynamic-derivations recursive-nix
   '';
@@ -244,95 +174,28 @@ let
     pkgs.gnused
     pkgs.nix
   ]
-  ++ nativeBuildInputs;
+  ++ context.nativeBuildInputs;
 
   # Defines `emit_root WORK OUT`, which plans the program in directory WORK and
-  # writes the root derivation to OUT. WORK/module-plan.json holds the plan.
+  # writes the root derivation to OUT.
   emitRoot = ''
-    emit_root() {
-      local work="$1" root_out="$2"
-      mkdir -p "$work/make-build"
-      cp -R ${packageRoot} "$work/source"
-      chmod -R u+w "$work/source"
-      ${lib.optionalString (
-        setup != null
-      ) ''cp -R ${setup}/source/. "$work/source" && chmod -R u+w "$work/source"''}
-      cp ${
-        pkgs.writeText "penance-lowered-lock.json" (builtins.toJSON (lock // { packages = [ pkg ]; }))
-      } "$work/penance.lock"
-      (
-        cd "$work/source"
-        source_dirs=(
-    ${shellArrayLines sourceDirs}
-        )
-        root_modules=(
-    ${shellArrayLines rootModules}
-        )
-        package_flags=()
-        ${ifaceValues.packageFlagsShell}
-        ghc_flags=(
-    ${shellArrayLines (ghcFlags ifaceValues)}
-          "''${package_flags[@]}"
-        )
-        full_ghc_flags=(
-    ${shellArrayLines (ghcFlags fullValues)}
-          "''${package_flags[@]}"
-        )
-        dep_flags=("''${ghc_flags[@]}" -dep-suffix "" -include-pkg-deps -odir "$work/make-build" -hidir "$work/make-build")
-        for source_dir in "''${source_dirs[@]}"; do
-          dep_flags+=("-i$source_dir")
-        done
-        make_sources=()
-        for module in "''${root_modules[@]}"; do
-          case "$module" in
-            *.hs | *.lhs) candidates=("$module") ;;
-            *) candidates=("''${module//.//}.hs" "''${module//.//}.lhs") ;;
-          esac
-          found=""
-          for source_dir in "''${source_dirs[@]}"; do
-            for candidate in "''${candidates[@]}"; do
-              if [ -z "$found" ] && [ -f "$source_dir/$candidate" ]; then
-                found="$source_dir/$candidate"
-              fi
-            done
-          done
-          if [ -z "$found" ]; then
-            echo "penanceProject: no source found for module $module" >&2
-            exit 1
-          fi
-          make_sources+=("$found")
-        done
-        ghc -M "''${dep_flags[@]}" -dep-makefile "$work/module-deps.mk" "''${make_sources[@]}"
-        penance-plan module-plan \
-          --makefile "$work/module-deps.mk" \
-          --lock "$work/penance.lock" \
-          --component ${lib.escapeShellArg component.name} \
-          --out "$work/module-plan.json"
-        printf '%s\n' "''${ghc_flags[@]}" > "$work/ghc-flags.txt"
-        printf '%s\n' "''${full_ghc_flags[@]}" > "$work/full-ghc-flags.txt"
-        penance-plan emit-bench-dyndrv \
-          --module-plan "$work/module-plan.json" \
-          --src-root "$PWD" \
-          --out "$root_out" \
-          --system ${lib.escapeShellArg pkgs.stdenv.hostPlatform.system} \
-          --nix-bin ${pkgs.nix}/bin/nix \
-          --builder ${lib.escapeShellArg "${pkgs.bash}/bin/bash"} \
-          --path ${lib.escapeShellArg (lib.makeBinPath (toolDrvs ++ nativeBuildInputs))} \
-          --ghc-flags "$work/ghc-flags.txt" \
-          --full-ghc-flags "$work/full-ghc-flags.txt" \
-          --library-path ${lib.escapeShellArg (lib.concatStringsSep ":" fullValues.localDynamicLibraryDirs)} \
-          ${inputArguments "--iface-input" ifaceValues} \
-          ${inputArguments "--full-input" fullValues} \
-          --files ${otherFiles} \
-          --link-flags ${pkgs.writeText "link-flags" (lib.concatLines linkFlags)} \
-          ${lib.concatMapStringsSep " " (input: "--link-input ${input}") linkInputs} \
-          --bin-name ${lib.escapeShellArg binName} \
-          ${lib.optionalString (runExecutables && runtimeWrapperArgs == [ ]) "--run-program"} \
-          ${lib.concatMapStringsSep " " (
-            tool: "--tool-drv ${lib.escapeShellArg (builtins.unsafeDiscardStringContext tool.drvPath)}"
-          ) toolDrvs}
-      )
-    }
+    emit_root() (
+      mkdir -p "$1"
+      cd "$1"
+      ${context.enterSource context.projectedSource}
+      ${context.setSourceDirs}
+      ${context.setFlags fullValues}
+      printf '%s\n' "''${ghc_flags[@]}" > ../full-ghc-flags.txt
+      ${context.setFlags ifaceValues}
+      printf '%s\n' "''${ghc_flags[@]}" > ../ghc-flags.txt
+      ${context.setLinkFlags}
+      printf '%s\n' "''${link_flags[@]}" > ../link-flags.txt
+      find_sources ${lib.escapeShellArgs (map modulePath merged.modules)}
+      # To find imports it need not load the plugins, whose code it cannot see here.
+      ghc -M "''${ghc_flags[@]}" "''${source_dirs[@]/#/-i}" -fclear-plugins -dep-suffix "" -include-pkg-deps \
+        -outputdir ../build -dep-makefile ../module-deps.mk "''${found_sources[@]}"
+      penance-plan emit-modules --settings ${settingsFile} --work "$1" --out "$2"
+    )
   '';
   mkPlanner =
     plannerName:

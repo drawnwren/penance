@@ -5,17 +5,23 @@ module Penance.Json.Decode
   , asObject
   , asString
   , field
+  , optional
   , optionalArray
   , optionalBoolMap
+  , optionalMap
+  , optionalObject
   , optionalString
   , rejectUnknown
   , requiredArray
   , requiredBool
+  , requiredObject
+  , requiredParsed
   , requiredString
   , stringArray
   )
 where
 
+import Distribution.Parsec (Parsec, simpleParsec)
 import Penance.Json (Json (..))
 
 type Fields = [(String, Json)]
@@ -49,31 +55,42 @@ requiredString name fields = field name fields >>= asString name
 requiredBool :: String -> Fields -> Either String Bool
 requiredBool name fields = field name fields >>= asBool name
 
-optionalString :: String -> Fields -> Either String (Maybe String)
-optionalString name fields =
+requiredObject :: String -> Fields -> Either String Fields
+requiredObject name fields = field name fields >>= asObject name
+
+-- | A string that is a value of Cabal's.
+requiredParsed :: Parsec a => String -> Fields -> Either String a
+requiredParsed name fields = do
+  value <- requiredString name fields
+  maybe (Left (name ++ " is invalid: `" ++ value ++ "`")) Right (simpleParsec value)
+
+-- | A field that may also be left out or null.
+optional :: String -> (Json -> Either String a) -> Fields -> Either String (Maybe a)
+optional name parser fields =
   case lookup name fields of
     Nothing -> Right Nothing
     Just JsonNull -> Right Nothing
-    Just value -> Just <$> asString name value
+    Just value -> Just <$> parser value
+
+optionalString :: String -> Fields -> Either String (Maybe String)
+optionalString name = optional name (asString name)
 
 requiredArray :: String -> (Json -> Either String a) -> Fields -> Either String [a]
 requiredArray name parser fields = field name fields >>= asArray name >>= traverse parser
 
 optionalArray :: String -> (Json -> Either String a) -> Fields -> Either String [a]
-optionalArray name parser fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just value -> asArray name value >>= traverse parser
+optionalArray name parser = fmap concat . optional name (\value -> asArray name value >>= traverse parser)
+
+optionalObject :: String -> Fields -> Either String Fields
+optionalObject name = fmap concat . optional name (asObject name)
+
+-- | The fields of an object, whose names the parser gets for its errors.
+optionalMap :: String -> (String -> Json -> Either String a) -> Fields -> Either String [(String, a)]
+optionalMap name parser fields =
+  optionalObject name fields >>= traverse (\(key, value) -> (,) key <$> parser (name ++ "." ++ key) value)
 
 optionalBoolMap :: String -> Fields -> Either String [(String, Bool)]
-optionalBoolMap name fields =
-  case lookup name fields of
-    Nothing -> Right []
-    Just (JsonObject values) -> traverse parseBool values
-    Just other -> Left (name ++ " must be an object, got " ++ show other)
-  where
-    parseBool (key, JsonBool value) = Right (key, value)
-    parseBool (key, other) = Left (name ++ "." ++ key ++ " must be a boolean, got " ++ show other)
+optionalBoolMap name = optionalMap name asBool
 
 rejectUnknown :: String -> [String] -> Fields -> Either String ()
 rejectUnknown context allowed fields =

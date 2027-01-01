@@ -1,3 +1,4 @@
+# The flake's packages: programs, proofs, and both sides of each benchmark.
 {
   ghcWasm,
   haskellNix,
@@ -10,189 +11,47 @@
 forAllSystems (
   system:
   let
-    groupScope = builtins.foldl' (scope: group: scope // group) { };
-
-    groups = rec {
-      foundation = import ./packages/foundation {
-        inherit
-          ghcWasm
-          haskellNix
-          hackageStateVarVersion
-          pkgsFor
-          stackageResolver
-          system
-          ;
-      };
-
-      tooling = import ./packages/tooling (groupScope [
-        foundation
-      ]);
-
-      penance = import ./packages/penance (groupScope [
-        foundation
-        tooling
-      ]);
-
-      haskellNixBaselines = import ./packages/haskell-nix (groupScope [
-        foundation
-        tooling
-        penance
-      ]);
-
-      repent = import ./packages/repent (groupScope [
-        foundation
-        tooling
-        penance
-        haskellNixBaselines
-      ]);
-
-      primitiveProbes = import ./packages/primitive-probes (groupScope [
-        foundation
-        tooling
-        penance
-        haskellNixBaselines
-        repent
-      ]);
-
-      dynamicDerivations = import ./packages/dynamic-derivations (groupScope [
-        foundation
-        tooling
-        penance
-        haskellNixBaselines
-        repent
-        primitiveProbes
-      ]);
-
-      deployment = import ./packages/deployment (groupScope [
-        foundation
-        tooling
-        penance
-        haskellNixBaselines
-        repent
-        primitiveProbes
-        dynamicDerivations
-      ]);
-    };
-
+    # Each group gets what the groups before it define. Its `packages` are outputs
+    # of the flake, and its `scope` is only for later groups.
+    groups =
+      builtins.foldl'
+        (
+          before: group:
+          let
+            new = import group before.scope;
+          in
+          {
+            scope = before.scope // new.scope // new.packages;
+            packages = before.packages // new.packages;
+          }
+        )
+        {
+          scope = {
+            inherit
+              ghcWasm
+              haskellNix
+              hackageStateVarVersion
+              pkgsFor
+              stackageResolver
+              system
+              ;
+          };
+          packages = { };
+        }
+        [
+          ./packages/foundation
+          ./packages/tooling
+          ./packages/penance
+          ./packages/haskell-nix
+          ./packages/comparisons
+          ./packages/repent
+          ./packages/dynamic-derivations
+        ];
   in
-  {
-    inherit (groups.tooling)
-      penanceLowererWasmProvenance
-      penanceComponentQualifiedDependencies
-      penanceUnitCacheIsolation
-      plannerBin
-      penanceDocs
-      penanceIfaceCanonicalizerProof
-      penanceParallelDeterminismProof
-      ghcWasmPlanner
-      ;
-
-    inherit (groups.penance)
-      cSourcesExecutable
-      penanceBackpackInstances
-      penanceBackpackLayers
-      penanceBackpackModules
-      penanceBackpackMixins
-      penanceBackpackProjection
-      penanceCustomSetup
-      penanceGhc914
-      penanceGhc914Dyndrv
-      penanceGeneratedModules
-      penanceBackpackRebuildMatrix
-      penanceBackpackReal
-      penanceBenchChecks
-      penanceBenchDevShell
-      penanceBenchShellGhc
-      penanceBenchSurface
-      penanceBenchBenchmarkViaLock
-      penanceBenchLibViaLock
-      penanceBenchO1ViaLock
-      penanceBenchShell
-      penanceBenchTestViaLock
-      penanceBenchViaLock
-      penanceCSources
-      penanceDependencyInputs
-      penanceHackageStateVar
-      penanceHaskellAarch64LinuxReal
-      penanceLockExternalViaLock
-      penanceLocalThDependency
-      penanceMultiInstanceExternal
-      penanceBenchComponent
-      penanceBenchModule
-      penanceSimpleLibViaLock
-      penanceStackageStateVar
-      ;
-
-    inherit (groups.haskellNixBaselines)
-      haskellNixBackpackExe
-      haskellNixBenchChecks
-      haskellNixBenchExe
-      haskellNixBenchPlan
-      haskellNixBenchShell
-      haskellNixBenchSurface
-      haskellNixHackageStateVar
-      haskellNixHsBootThExe
-      haskellNixHsBootThSmoke
-      haskellNixModuleCutoff30Exe
-      haskellNixProjectCrossAarch64
-      haskellNixSimpleLib
-      haskellNixStackageStateVar
-      ;
-
-    inherit (groups.repent)
-      repentBench
-      repentBenchPlan
-      ;
-
-    inherit (groups.primitiveProbes)
-      haskellNixPrimitiveProbes
-      penancePrimitiveProbes
-      ;
-
-    inherit (groups.dynamicDerivations)
-      penanceAddPathConsumer
-      penanceAddPathPlanner
-      penanceBenchDyndrv
-      penanceBenchDyndrvPlanner
-      penanceBenchDyndrvPlannerRepeat
-      penanceDyndrvEmissionProof
-      penanceModuleCutoff30Dyndrv
-      penanceModuleCutoff30DyndrvPlanner
-      penanceCaCutoffToy
-      penanceCaCutoffToyA
-      penanceCaCutoffToyB
-      penanceCaCutoffToyC
-      penanceHsBootThClassificationProof
-      penanceHsBootThDyndrv
-      penanceHsBootThDyndrvPlanner
-      penanceGranularityEquivalence
-      penanceCustomSetupDyndrv
-      penanceGeneratedModulesDyndrv
-      penanceModuleDependencies
-      penanceModuleGranularBench
-      penanceProbePlanner
-      penanceProbePlannerConsumer
-      penanceProbePlannerCorrupt
-      penanceProbePlannerDeterminismA
-      penanceProbePlannerDeterminismB
-      penanceProbePlannerDeterminismBadA
-      penanceProbePlannerDeterminismBadB
-      penanceProbePlannerNondeterministic
-      ;
-
-    inherit (groups.deployment)
-      haskellNixMscBundle
-      haskellNixProjectVariants
-      haskellNixWarpBaseline
-      haskellNixMaterializedManifest
-      penanceLockCacheManifest
-      penanceMscBundle
-      penanceProjectVariants
-      penanceWarpLoop
-      ;
-
-    default = groups.tooling.repentTool;
-    docs = groups.tooling.penanceDocs;
-    repent = groups.tooling.repentTool;
+  groups.packages
+  // {
+    default = groups.scope.repentTool;
+    docs = groups.scope.penanceDocs;
+    repent = groups.scope.repentTool;
   }
 )

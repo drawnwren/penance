@@ -38,28 +38,34 @@ if ! diff -rq -x '*.hs' -x '*.lhs' -x '*.hs-boot' -x '*.lhs-boot' "$source" . > 
   unsafe="$unsafe|TemplateHaskell|QuasiQuotes|CPP"
 fi
 
-reused=0 total=0
-while IFS= read -r module; do
-  test -n "$module" || continue
-  total=$((total + 1))
-  test -f "$objects/$module.hi" || continue
-  if grep -Fxq -- "$module" "$work/outdated"; then continue; fi
-  # Main can live in any file, so look for it by module name only here.
-  if [ "$module" = Main ]; then
-    sources="$(find . -name '*.hs' -o -name '*.lhs')"
-  else
-    sources="$(find . -path "*/$module.hs" -o -path "*/$module.lhs" -o -path "*/$module.hs-boot")"
-  fi
-  if [ -z "$sources" ] || printf '%s\n' "$sources" | tr '\n' '\0' | xargs -0 grep -qE -e "$unsafe"; then continue; fi
-  mkdir -p "$build/$(dirname "$module")"
-  for extension in hi dyn_hi o dyn_o hi-boot dyn_hi-boot o-boot dyn_o-boot; do
-    if [ -f "$objects/$module.$extension" ]; then
-      # Keep the times: GHC recompiles if an object is older than its interface.
-      cp --preserve=timestamps "$objects/$module.$extension" "$build/$module.$extension"
-      chmod u+w "$build/$module.$extension"
-    fi
-  done
-  reused=$((reused + 1))
-done < "$modules"
-echo "penance: offered GHC $reused of $total modules from the earlier build"
+# All sources, those that are unsafe to reuse, and what the earlier build has.
+find . -name '*.hs' -o -name '*.lhs' -o -name '*.hs-boot' | sed 's#^\./##' > "$work/sources"
+(grep -rlE -e "$unsafe" --include='*.hs' --include='*.lhs' --include='*.hs-boot' . || true) | sed 's#^\./##' > "$work/unsafe"
+(cd "$objects" && find . -type f \( -name '*.hi' -o -name '*.dyn_hi' -o -name '*.o' -o -name '*.dyn_o' -o -name '*-boot' -o -name '*_stub.h' \)) | sed 's#^\./##' > "$work/files"
+awk -v work="$work" '
+  function stem(p) { sub(/\.(l?hs|hs-boot)$/, "", p); return p }
+  # Which part of a path is the source directory is not known here, so a source
+  # stands for every module it could be: a/B/C.hs for a/B/C, B/C and C.
+  function mark(set, p) { p = stem(p); set[p] = 1; while ((i = index(p, "/")) > 0) { p = substr(p, i + 1); set[p] = 1 } }
+  FILENAME == work "/sources" { mark(source, $0); next }
+  FILENAME == work "/unsafe" { mark(bad, $0); anybad = 1; next }
+  FILENAME == work "/outdated" { bad[$0] = 1; next }
+  FILENAME == work "/files" { m = $0; sub(/(_stub\.h|\.(dyn_)?(hi|o)(-boot)?)$/, "", m); files[m] = files[m] $0 "\n"; if ($0 == m ".hi") has[m] = 1; next }
+  $0 == "" { next }
+  { total++ }
+  !($0 in has) || ($0 in bad) { next }
+  # Main can live in any file.
+  $0 == "Main" ? anybad : !($0 in source) { next }
+  { reused++; printf "%s", files[$0] > (work "/copy") }
+  END { printf "penance: offered GHC %d of %d modules from the earlier build\n", reused, total }
+' "$work/sources" "$work/unsafe" "$work/outdated" "$work/files" "$modules"
+if [ -s "$work/copy" ]; then
+  # Keep the times: GHC recompiles if an object is older than its interface.
+  mkdir -p "$build"; build="$(cd "$build" && pwd)"
+  # Made first, since `cp` would give them the read-only modes of the store.
+  # Lines, not words: a module name can contain a quote.
+  (cd "$build" && xargs -d '\n' dirname -- < "$work/copy" | sort -u | xargs -d '\n' mkdir -p --)
+  (cd "$objects" && xargs -d '\n' cp --parents --preserve=timestamps -t "$build" -- < "$work/copy")
+  chmod -R u+w "$build"
+fi
 rm -rf "$work"

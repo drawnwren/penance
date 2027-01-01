@@ -1,0 +1,14 @@
+cabal-version: 3.0
+name: headers
+version: 0.1.0.0
+build-type: Simple
+extra-source-files: include/headers.h
+
+-- Installs a header for the C code of other packages.
+library
+  exposed-modules: Headers
+  hs-source-dirs: src
+  build-depends: base
+  default-language: Haskell2010
+  include-dirs: include
+  install-includes: headers.h

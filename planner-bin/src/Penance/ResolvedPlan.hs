@@ -3,6 +3,7 @@
 module Penance.ResolvedPlan
   ( ResolvedPlan (..)
   , LocalComponentUnit (..)
+  , localUnit
   , ExternalSource (..)
   , ExternalUnit (..)
   , HackageUrl (..)
@@ -19,6 +20,7 @@ import Control.Monad (unless)
 import Data.List (sortOn)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
+import Distribution.Pretty (prettyShow)
 import Distribution.System (Platform)
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Version (Version)
@@ -63,6 +65,13 @@ data ResolvedPlan = ResolvedPlan
   }
   deriving (Eq, Show)
 
+-- | The unit of one component of a local package.
+localUnit :: ResolvedPlan -> PackageName -> String -> Either String LocalComponentUnit
+localUnit plan owner component =
+  case [unit | unit <- resolvedLocalComponents plan, localUnitPackageName unit == owner, localUnitComponent unit == component] of
+    [unit] -> Right unit
+    found -> Left ((if null found then "no" else "more than one") ++ " solved unit for `" ++ prettyShow owner ++ ":" ++ component ++ "`; run `repent`")
+
 data ExternalSource
   = GhcBoot
   | HackageSdist
@@ -82,7 +91,7 @@ newtype UnitId = UnitId String
 
 mkUnitId :: String -> Either String UnitId
 mkUnitId value
-  | null value = Left "plan.json unit id must not be empty"
+  | null value = Left "a unit id must not be empty"
   | otherwise = Right (UnitId value)
 
 renderUnitId :: UnitId -> String
@@ -95,8 +104,8 @@ flagAssignment :: [(String, Bool)] -> Either String FlagAssignment
 flagAssignment entries = do
   let ordered = sortOn fst entries
       names = map fst ordered
-  unless (all (not . null) names) $ Left "plan.json flag names must not be empty"
-  unless (length names == Set.size (Set.fromList names)) $ Left "plan.json flag assignment contains duplicate names"
+  unless (all (not . null) names) $ Left "flag names must not be empty"
+  unless (length names == Set.size (Set.fromList names)) $ Left "a flag assignment contains duplicate names"
   pure (FlagAssignment ordered)
 
 renderFlagAssignment :: FlagAssignment -> [(String, Bool)]

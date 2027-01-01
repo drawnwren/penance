@@ -1,0 +1,22 @@
+cabal-version: 3.6
+name: program
+version: 0.1.0.0
+build-type: Simple
+
+-- Every kind of source that GHC passes to another compiler.
+executable program
+  main-is: Main.hs
+  other-modules: Exported, Constants
+  hs-source-dirs: app
+  build-depends: base, headers
+  default-language: Haskell2010
+  include-dirs: include
+  c-sources: cbits/from_c.c
+  cc-options: -DC_OPTION=1
+  cxx-sources: cbits/from_cxx.cpp
+  cxx-options: -DCXX_OPTION=2
+  asm-sources: cbits/from_asm.S
+  asm-options: -DASM_OPTION=3
+  cmm-sources: cbits/from_cmm.cmm
+  hsc2hs-options: --cflag=-DHSC_OPTION=5
+  pkgconfig-depends: zlib >=1.2

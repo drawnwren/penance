@@ -11,12 +11,13 @@ import qualified Data.Map.Strict as Map
 import Distribution.PackageDescription (BuildType (..), PackageDescription (..), buildType, pkgName, pkgVersion)
 import Distribution.Pretty (prettyShow)
 import Distribution.System (Platform (..))
+import Distribution.Types.PackageName (PackageName)
 import Penance.BoundRelaxation (AllowNewer, renderAllowNewer)
 import Penance.Component
   ( LockComponent (..)
-  , LockComponentName (..)
   , PackageLock (..)
   , componentDependencies
+  , componentLabel
   , componentToolDependencies
   )
 import Penance.Json (Json)
@@ -27,14 +28,12 @@ import Penance.Types
   ( CompilerId
   , IndexState
   , PenanceSchema (..)
-  , ProjectPathBase (..)
   , renderCompilerId
   , renderIndexState
   , renderPenanceSchema
-  , renderProjectPathBase
   )
 
-lockJson :: CompilerId -> IndexState -> Maybe String -> [AllowNewer] -> [PackageLock] -> ResolvedPlan -> Either String Json
+lockJson :: CompilerId -> IndexState -> Maybe String -> [AllowNewer] -> [PackageLock scan] -> ResolvedPlan -> Either String Json
 lockJson compiler indexState packageSetHash allowNewer packages plan = do
   packageValues <- traverse (packageJson plan) packages
   pure . Json.object $
@@ -45,7 +44,7 @@ lockJson compiler indexState packageSetHash allowNewer packages plan = do
     , ( "project"
       , Json.object
           [ ("root", Json.string ".")
-          , ("pathBase", Json.string (renderProjectPathBase ProjectRootPathBase))
+          , ("pathBase", Json.string "project-root")
           , ("cabalProject", Json.string "cabal.project")
           , ("packages", Json.array (map (Json.string . lockPackagePath) packages))
           ]
@@ -61,13 +60,12 @@ platformJson :: Platform -> Json
 platformJson (Platform arch os) =
   Json.object [("arch", Json.string (prettyShow arch)), ("os", Json.string (prettyShow os))]
 
-packageJson :: ResolvedPlan -> PackageLock -> Either String Json
+packageJson :: ResolvedPlan -> PackageLock scan -> Either String Json
 packageJson plan packageLock = do
   let identifier = package (lockDescription packageLock)
-      packageName = prettyShow (pkgName identifier)
-  components <- traverse (componentJson plan packageName) (sortOn lockComponentName (lockComponents packageLock))
+  components <- traverse (componentJson plan (pkgName identifier)) (sortOn componentLabel (lockComponents packageLock))
   pure . Json.object $
-    [ ("name", Json.string packageName)
+    [ ("name", Json.string (prettyShow (pkgName identifier)))
     , ("version", Json.string (prettyShow (pkgVersion identifier)))
     , ("path", Json.string (lockPackagePath packageLock))
     , ("cabalFile", Json.string (lockCabalFile packageLock))
@@ -83,30 +81,17 @@ packageJson plan packageLock = do
 
 -- | The declared dependencies are the solver's input. Keeping them lets
 -- evaluation notice a `.cabal` edit that needs a new solve.
-componentJson :: ResolvedPlan -> String -> LockComponent -> Either String Json
-componentJson plan packageName component = do
-  planned <- localComponentPlan plan packageName (renderLockComponentName (lockComponentName component))
+componentJson :: ResolvedPlan -> PackageName -> LockComponent scan -> Either String Json
+componentJson plan owner component = do
+  planned <- localUnit plan owner (componentLabel component)
   pure . Json.object $
-    [ ("name", Json.string (renderLockComponentName (lockComponentName component)))
+    [ ("name", Json.string (componentLabel component))
     , ("unitId", Json.string (renderUnitId (localUnitId planned)))
     , ("dependencies", Json.stringArray (componentDependencies component))
     , ("toolDependencies", Json.stringArray (componentToolDependencies component))
     , ("externalDepends", unitIdArray (sort (localUnitExternalDepends planned)))
     , ("externalExeDepends", unitIdArray (sort (localUnitExternalExeDepends planned)))
     ]
-
-localComponentPlan :: ResolvedPlan -> String -> String -> Either String LocalComponentUnit
-localComponentPlan plan packageName componentName =
-  case
-      [ unit
-      | unit <- resolvedLocalComponents plan
-      , prettyShow (localUnitPackageName unit) == packageName
-      , localUnitComponent unit == componentName
-      ]
-    of
-      [unit] -> Right unit
-      [] -> Left ("plan.json has no local unit for `" ++ packageName ++ ":" ++ componentName ++ "`")
-      _ -> Left ("plan.json has multiple local units for `" ++ packageName ++ ":" ++ componentName ++ "`")
 
 externalUnitJson :: ExternalUnit -> Json
 externalUnitJson unit =

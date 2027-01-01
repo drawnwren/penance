@@ -1,92 +1,75 @@
 {
   "schema": "penance/rebuild-scenarios/1",
-  "description": "Rebuild-count scenarios for architecture cutoff work. Comparison rows enforce a bound; failing rows record current behavior until the matching architecture mechanism exists.",
+  "description": "Edits, and the steps that must run after each: no more and no fewer. In module mode the steps are the planner, each compiled module, and the final link.",
   "scenarios": [
     {
       "id": "PERF-noop-rebuild-penanceBenchViaLock",
       "milestone": "PERF",
       "title": "No-op rebuild of the benchmark executable",
-      "status": "comparison",
+      "mode": "component",
       "attr": "penanceBenchViaLock",
       "fixture": "tests/bench/vs-haskell-nix/project",
-      "edit": {
-        "type": "none"
-      },
-      "expectedMaxRebuildEvents": 0,
-      "required": true,
-      "failure": null,
-      "notes": "Baseline and edited dry-runs should have the same derivation build set."
+      "expected": [],
+      "notes": "The second of two equal builds must build nothing."
     },
     {
       "id": "M4-bench-body-edit-rebuild-count",
       "milestone": "M4",
       "title": "Benchmark module body edit rebuild count",
-      "status": "comparison",
-      "mode": "dyndrv-build-log",
+      "mode": "module",
       "attr": "penanceBenchDyndrv",
       "fixture": "tests/bench/vs-haskell-nix/project",
       "edit": {
-        "type": "replace",
         "file": "src/Bench/Model.hs",
         "patch": {
           "find": "  , User 3 \"barbara\"\n",
           "replace": "  , User 3 \"katherine\"\n"
         }
       },
-      "expectedMaxRebuildEvents": 3,
-      "expectedRebuiltNames": [
+      "expected": [
         "assemble",
         "module:src/Bench/Model.hs",
         "planner"
       ],
-      "required": true,
-      "failure": null,
-      "notes": "Real dyndrv build-log mode warms a baseline build, applies a body-only edit, and requires exactly the planner, src/Bench/Model.hs module derivation, and final assemble derivation."
+      "notes": "Only the planner, the edited module and the final link may run, since the interface of the module stays the same."
     },
     {
       "id": "M4-module-cutoff-30-body-edit",
       "milestone": "M4",
       "title": "Thirty-module fixture body edit cutoff",
-      "status": "comparison",
-      "mode": "dyndrv-build-log",
+      "mode": "module",
       "attr": "penanceModuleCutoff30Dyndrv",
       "fixture": "tests/fixtures/module-cutoff-30",
       "edit": {
-        "type": "replace",
         "file": "src/Cutoff/M15.hs",
         "patch": {
           "find": "m15 = m13 ++ \"|m15-body\"\n",
           "replace": "m15 = m13 ++ \"|m15-body-edited\"\n"
         }
       },
-      "expectedMaxRebuildEvents": 3,
-      "expectedRebuiltNames": [
+      "expected": [
         "assemble",
         "module:src/Cutoff/M15.hs",
         "planner"
       ],
-      "required": true,
-      "failure": null,
       "notes": "Body-only edit in the middle of the thirty-module diamond graph must not rebuild dependents; the exact set is planner, M15, and assemble."
     },
     {
       "id": "M4-module-cutoff-30-export-edit",
       "milestone": "M4",
       "title": "Thirty-module fixture export edit fanout",
-      "status": "comparison",
-      "mode": "dyndrv-build-log",
+      "mode": "module",
       "attr": "penanceModuleCutoff30Dyndrv",
       "fixture": "tests/fixtures/module-cutoff-30",
       "edit": {
-        "type": "replace",
         "file": "src/Cutoff/M15.hs",
         "patch": {
           "find": "m15 = m13 ++ \"|m15-body\"\n",
           "replace": "m15 = m13 ++ \"|m15-body\"\n\nm15Export :: String\nm15Export = \"m15-export\"\n"
-        }
+        },
+        "changesInterface": true
       },
-      "expectedMaxRebuildEvents": 19,
-      "expectedRebuiltNames": [
+      "expected": [
         "assemble",
         "module:app/Main.hs",
         "module:src/Cutoff/M15.hs",
@@ -107,52 +90,38 @@
         "module:src/Cutoff/M30.hs",
         "planner"
       ],
-      "required": true,
-      "failure": null,
       "notes": "Export-shape edit to M15 must rebuild M15, all true transitive dependents, app/Main.hs, planner, and assemble, while unrelated M01-M14 modules stay absent."
     },
     {
       "id": "M4-module-cutoff-30-noop",
       "milestone": "M4",
       "title": "Thirty-module fixture no-op cutoff",
-      "status": "comparison",
-      "mode": "dyndrv-build-log",
+      "mode": "module",
       "attr": "penanceModuleCutoff30Dyndrv",
       "fixture": "tests/fixtures/module-cutoff-30",
-      "edit": {
-        "type": "none"
-      },
-      "expectedMaxRebuildEvents": 0,
-      "expectedRebuiltNames": [],
-      "required": true,
-      "failure": null,
+      "expected": [],
       "notes": "No edit after the warmed baseline must produce no planner rebuild, no module compiles, and no assemble rebuild."
     },
     {
       "id": "M4-hs-boot-th-dep-body-edit",
       "milestone": "M4",
       "title": "Template Haskell dependency body edit cutoff",
-      "status": "comparison",
-      "mode": "dyndrv-build-log",
+      "mode": "module",
       "attr": "penanceHsBootThDyndrv",
       "fixture": "tests/fixtures/hs-boot-th",
       "edit": {
-        "type": "replace",
         "file": "src/TH/Dep.hs",
         "patch": {
           "find": "depValue = baseValue ++ \":dep-v1\"\n",
           "replace": "depValue = baseValue ++ \":dep-v2\"\n"
         }
       },
-      "expectedMaxRebuildEvents": 4,
-      "expectedRebuiltNames": [
+      "expected": [
         "assemble",
         "module:src/TH/Dep.hs",
         "module:src/TH/Splice.hs",
         "planner"
       ],
-      "required": true,
-      "failure": null,
       "notes": "Body-only edit in the dependency of a Template Haskell splice must rebuild the dependency object, the dbFull splice module, planner, and assemble; the dbIface sibling module is excluded by the exact set."
     }
   ]

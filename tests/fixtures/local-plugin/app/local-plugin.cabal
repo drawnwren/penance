@@ -1,0 +1,17 @@
+cabal-version: 2.4
+name: local-plugin
+version: 0.1.0.0
+build-type: Simple
+
+-- One component has the plugin in `ghc-options`, the other in a pragma.
+library
+  hs-source-dirs: src
+  exposed-modules: Noted
+  build-depends: base, note-plugin
+  default-language: Haskell2010
+
+executable local-plugin
+  main-is: Main.hs
+  build-depends: base, local-plugin, note-plugin
+  ghc-options: -fplugin=NotePlugin
+  default-language: Haskell2010

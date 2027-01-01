@@ -66,7 +66,7 @@ assert !(uses consumer (library project "plain").dbFull);
 assert uses consumer (library project "other").dbFull;
 pkgs.runCommand "penance-splice-depends-proof"
   {
-    failed = pkgs.testers.testBuildFailure (library undeclared "consumer");
+    failed = import ./build-failure.nix pkgs (library undeclared "consumer");
   }
   (
     ''

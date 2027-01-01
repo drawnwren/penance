@@ -14,12 +14,11 @@ where
 
 import Data.List (nub)
 import qualified Data.Map.Strict as Map
-import Distribution.Parsec (simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Version (Version)
 import Penance.Json (parseJson)
-import Penance.Json.Decode (asArray, asObject, requiredString)
+import Penance.Json.Decode (asArray, asObject, requiredParsed, requiredString)
 import Penance.ResolvedPlan
 import Penance.Utf8.IO (readUtf8File, writeUtf8File)
 import System.Directory (copyFile, createDirectory, doesFileExist, listDirectory)
@@ -64,21 +63,18 @@ patchedCabalFile packages identifier
 readPatchedPackages :: FilePath -> IO (Either String PatchedPackages)
 readPatchedPackages directory = do
   contents <- readUtf8File (directory </> "patched.json")
-  pure $ do
-    values <- parseJson contents >>= asArray "patched.json"
+  pure . either (Left . ("patched.json: " ++)) Right $ do
+    values <- parseJson contents >>= asArray "the list"
     entries <- traverse entry values
     pure (PatchedPackages directory (Map.fromList entries))
   where
     entry value = do
       fields <- asObject "patched package" value
-      name <- parsed "name" fields
-      version <- parsed "version" fields
+      name <- requiredParsed "name" fields
+      version <- requiredParsed "version" fields
       sdist <- requiredString "sdistSha256" fields
       changed <- requiredString "cabalFile" fields
       pure (name, PatchedPackage version (SdistHash sdist) (changed == "changed"))
-    parsed name fields = do
-      value <- requiredString name fields
-      maybe (Left ("patched.json: invalid " ++ name ++ " `" ++ value ++ "`")) Right (simpleParsec value)
 
 -- | Cabal's global options for reading the changed files. Cabal writes a cache
 -- beside the archives, so it gets a copy.

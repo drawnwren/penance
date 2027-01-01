@@ -81,15 +81,6 @@ let
     src = hsBootThSrc;
   };
   haskellNixHsBootThExe = haskellNixHsBootThProject.hsPkgs."hs-boot-th".components.exes."hs-boot-th";
-  haskellNixHsBootThSmoke = pkgs.runCommand "haskell-nix-hs-boot-th-smoke" { } ''
-    mkdir -p "$out/bin" "$out/nix-support"
-    ln -s ${haskellNixHsBootThExe}/bin/hs-boot-th "$out/bin/hs-boot-th"
-    "$out/bin/hs-boot-th" > "$out/output.txt"
-    grep -qx "hs-boot-th:42:base:dep-v1:splice:base:dep-v1:sibling" "$out/output.txt"
-    cat > "$out/nix-support/hs-boot-th-smoke.json" <<'JSON'
-    {"schema":"penance/hs-boot-th-smoke/1","source":"haskell.nix","executable":"hs-boot-th"}
-    JSON
-  '';
   haskellNixBenchProject = mkBaselineProject {
     name = "penance-bench";
     src = benchSrc;
@@ -207,89 +198,32 @@ let
         compiler = crossHaskellCompilerName;
         source = "haskell.nix-projectCross";
       };
-  haskellNixBenchSurface =
-    let
-      packageName = haskellNixBenchPackage.identifier.name;
-      packageVersion = haskellNixBenchPackage.identifier.version;
-      libraryComponents = pkgs.lib.optional (haskellNixBenchPackage.components ? library) {
-        package = packageName;
-        component = "lib";
-        kind = "library";
-        unitId = haskellNixBenchPackage.components.library.identifier.unit-id;
-      };
-      sublibraryComponents = map (name: {
-        package = packageName;
-        component = "lib:${name}";
-        kind = "library";
-        unitId = haskellNixBenchPackage.components.sublibs.${name}.identifier.unit-id;
-      }) (builtins.attrNames (haskellNixBenchPackage.components.sublibs or { }));
-      executableComponents = map (name: {
-        package = packageName;
-        component = "exe:${name}";
-        kind = "executable";
-        unitId = haskellNixBenchPackage.components.exes.${name}.identifier.unit-id;
-      }) (builtins.attrNames (haskellNixBenchPackage.components.exes or { }));
-      testComponents = map (name: {
-        package = packageName;
-        component = "test:${name}";
-        kind = "test-suite";
-        unitId = haskellNixBenchPackage.components.tests.${name}.identifier.unit-id;
-      }) (builtins.attrNames (haskellNixBenchPackage.components.tests or { }));
-      benchmarkComponents = map (name: {
-        package = packageName;
-        component = "bench:${name}";
-        kind = "benchmark";
-        unitId = haskellNixBenchPackage.components.benchmarks.${name}.identifier.unit-id;
-      }) (builtins.attrNames (haskellNixBenchPackage.components.benchmarks or { }));
-    in
-    pkgs.writeText "haskell-nix-bench-surface.json" (
-      builtins.toJSON {
-        source = "haskell.nix";
-        packages = [
-          {
-            name = packageName;
-            version = packageVersion;
-          }
-        ];
-        components =
-          libraryComponents
-          ++ sublibraryComponents
-          ++ executableComponents
-          ++ testComponents
-          ++ benchmarkComponents;
-      }
-    );
+  haskellNixBenchSurface = import ../../haskell-nix-surface.nix {
+    inherit pkgs;
+  } "haskell-nix-bench-surface.json" haskellNixBenchPackage;
 in
 {
-  inherit
-    haskellNixBackpackProject
-    haskellNixBackpackExe
-    haskellNixSimpleProject
-    haskellNixSimpleLib
-    haskellNixModuleCutoff30Project
-    haskellNixModuleCutoff30Exe
-    haskellNixHsBootThProject
-    haskellNixHsBootThExe
-    haskellNixHsBootThSmoke
-    haskellNixBenchProject
-    haskellNixBenchMaterializedProject
-    haskellNixBenchPlan
-    haskellNixBenchMaterializedPlan
-    haskellNixBenchMaterializedExe
-    haskellNixBenchPackage
-    haskellNixBenchExe
-    haskellNixBenchTest
-    haskellNixBenchBenchmark
-    haskellNixBenchChecks
-    haskellNixHackageStateVarPackage
-    haskellNixHackageStateVar
-    haskellNixStackageStateVar
-    haskellNixBenchShell
-    haskellNixBenchO1Project
-    haskellNixBenchO1Exe
-    haskellNixCrossHelloProject
-    haskellNixCrossHelloExe
-    haskellNixProjectCrossAarch64
-    haskellNixBenchSurface
-    ;
+  packages = {
+    inherit
+      haskellNixBackpackExe
+      haskellNixBenchChecks
+      haskellNixBenchExe
+      haskellNixBenchPlan
+      haskellNixBenchShell
+      haskellNixBenchSurface
+      haskellNixHackageStateVar
+      haskellNixHsBootThExe
+      haskellNixModuleCutoff30Exe
+      haskellNixProjectCrossAarch64
+      haskellNixSimpleLib
+      haskellNixStackageStateVar
+      ;
+  };
+  scope = {
+    inherit
+      haskellNixBenchMaterializedExe
+      haskellNixBenchMaterializedPlan
+      haskellNixBenchO1Exe
+      ;
+  };
 }

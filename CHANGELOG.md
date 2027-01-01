@@ -18,6 +18,59 @@ All notable project changes will be recorded here.
 - `repent` writes an `hie.yaml`, so that HLS loads local packages from source instead
   of having Cabal compile them first. It never replaces your own; `--no-hie` turns it
   off.
+- `incrementalFrom` no longer compiles a dynamic version of every module, which cost
+  most of what it saved.
+- Programs and shared libraries are linked with mold on Linux.
+- Each library is registered by one call of `ghc-pkg` per package database instead of
+  three, and the ids of GHC's own libraries are looked up once per compiler.
+- A sublibrary can use the main library of its package. Programs that used such a
+  sublibrary failed to compile.
+- `cxx-sources`, `asm-sources`, `cmm-sources`, `pkgconfig-depends`, `hsc2hs-options`,
+  `extra-ghci-libraries` and the options for these languages work. Before, Penance
+  silently ignored them. It refuses components that use one of the five fields it
+  cannot follow.
+- C code can include the headers of the packages its component uses, and the `_stub.h`
+  files of its `foreign export`s. Either failed to compile before.
+- `.hsc` and `.chs` files see the macros `MIN_VERSION_*`, `__GLASGOW_HASKELL__` and
+  `*_HOST_OS`, and the headers of dependencies. Before, a test such as
+  `#if __GLASGOW_HASKELL__ >= 900` silently gave the wrong result.
+- A library with `include-dirs` no longer causes rebuilds after every edit to one of its
+  modules.
+- In module mode, a project can choose its own linker with `-optl-fuse-ld=`.
+- `buildInputs` brings `pkg-config`, also for `nix run .#repent`.
+- `repent projection` keeps the settings that follow a comment in a list of `packages`.
+- `nix run .#bench` shows the total time of each workflow, where it showed the number of
+  the repeat.
+- GHC plugins from local packages work. Before, Penance did not see that the component
+  runs them, and the build failed.
+- `repent` warns about settings in `cabal.project` that the builds do not apply, such as
+  `optimization`. Before, they had no effect and nothing said so.
+- `repent --package-set-out` refuses a package from two different sources. The check for
+  this never found any.
+- Removed the app `bench-vs-haskell-nix`, which repeated `bench-architecture-phases` and
+  succeeded even when a build failed.
+- Removed the app `bench-haskell-nix-baseline`; `bench-architecture-phases` has its rows.
+  The rows `M0-primitives`, `M7-msc` and `M7-warp` are gone, since both sides ran the same
+  code of Nixpkgs. `bench-dynamic-probes` still tests the Nix primitives.
+- Benchmark results have the columns `status`, `wall_ms` and `built` everywhere, and
+  medians are real medians. `bench-dynamic-probes` writes `metrics.tsv` instead of
+  `summary.json`.
+- `bench-stackage-package` no longer builds all build inputs of haskell.nix's packages,
+  down to the bootstrap tools.
+- The checks `architecture-suite-static`, `haskell-nix-baseline-static` and
+  `architecture-functionality-static` are now one, `benchmark-matrices`, which also
+  checks that every target exists, and that something builds every package.
+- CI builds every check of the flake instead of a list, which had left out 12, and builds
+  the proofs of module mode.
+- Removed the outputs `penanceBenchComponent` and `penanceBenchModule`, which were other
+  names of `penanceBenchViaLock` and `penanceBenchDyndrv`, and a few that only other
+  outputs use.
+- With a module in several `hs-source-dirs`, Penance compiles the one in the first
+  directory, as Cabal does. Before, it silently took the first in alphabetical order.
+- `default-extensions` apply in the order written, and the old `extensions` field is no
+  longer ignored.
+- A shared package set can contain relaxed bounds. Before, Nix rejected every lock that
+  used one; run `repent` again to correct the hash in the lock.
 - `tools.haskell-language-server` no longer puts a GHC without the project's packages on
   the `PATH` of shells that include it.
 - `penanceProject` takes `overrides`, for example to patch a Hackage package for a new

@@ -1,4 +1,5 @@
 #include <foreign_answer.h>
+#include "ForeignAnswer_stub.h"
 
 #ifndef PENANCE_C_BIAS
 #error "cc-options were not preserved in the Penance lock"
@@ -11,5 +12,5 @@
 #endif
 
 int penance_foreign_answer(void) {
-  return 40 + PENANCE_C_BIAS + PENANCE_BUILD_INPUT_BIAS;
+  return penanceBase() + PENANCE_C_BIAS + PENANCE_BUILD_INPUT_BIAS;
 }

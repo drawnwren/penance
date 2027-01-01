@@ -15,7 +15,7 @@ extra-source-files:
   test/data/backpack/plan.json
   test/data/ghc-makefile.mk
   test/data/plan.json
-    test/data/package-set.nix
+  test/data/package-set.nix
   test/data/plan-project/Setup.hs
   test/data/plan-project/app/Main.hs
   test/data/plan-project/cabal.project
@@ -31,6 +31,7 @@ library
     Penance.Autogen
     Penance.Backpack
     Penance.BoundRelaxation
+    Penance.CompileTime
     Penance.Component
     Penance.ResolvedPlan
     Penance.Blake3
@@ -67,6 +68,8 @@ library
     directory >=1.3 && <1.4,
     filepath >=1.4 && <1.6,
     process >=1.6 && <1.7,
+    text >=2.0 && <2.2,
+    time >=1.12 && <1.16,
     transformers >=0.6 && <0.7
   default-language: Haskell2010
   ghc-options: -Wall
@@ -80,7 +83,6 @@ executable penance-architecture-bench
     filepath,
     penance-planner,
     process,
-    time,
     transformers
   default-language: Haskell2010
   ghc-options: -Wall
@@ -93,8 +95,7 @@ executable penance-bench
     directory,
     filepath,
     penance-planner,
-    process,
-    time
+    process
   default-language: Haskell2010
   ghc-options: -Wall
 
@@ -103,10 +104,7 @@ executable penance-plan
   hs-source-dirs: app/plan
   build-depends:
     base >=4.20 && <5,
-    directory,
-    filepath,
-    penance-planner,
-    process
+    penance-planner
   default-language: Haskell2010
   ghc-options: -Wall
 
@@ -117,9 +115,7 @@ executable penance-rebuild-bench
     base >=4.20 && <5,
     directory,
     filepath,
-    penance-planner,
-    process,
-    time
+    penance-planner
   default-language: Haskell2010
   ghc-options: -Wall
 

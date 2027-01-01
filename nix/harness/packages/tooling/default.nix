@@ -98,15 +98,18 @@ let
       }
       ''
         mkdir build "$out"
+        # A relative path, since the program contains the names of its source files.
+        # A store path would change it after an edit to any file there.
+        ln -s ${../../../../planner-bin/src} src
         wasm32-wasi-ghc \
           -O2 \
           -Wall \
-          -i${../../../../planner-bin/src} \
+          -isrc \
           -odir build \
           -hidir build \
           -optl-Wl,--allow-undefined \
           -o build/planner.wasm \
-          ${../../../../planner-bin/src/WasmBuiltinMain.hs}
+          src/WasmBuiltinMain.hs
         wasm-opt -Oz build/planner.wasm -o build/optimized.wasm
         # Nix allows 20,000 function-table entries; the Cabal parser needs more.
         wasm-tools print build/optimized.wasm > build/optimized.wat
@@ -301,6 +304,12 @@ let
     penancePlanner = plannerBin;
     repent = repentTool;
   };
+  inherit (import ../../lock.nix { inherit (pkgs) lib; })
+    editComponent
+    editUnits
+    readLock
+    unitNamed
+    ;
   loweredLockFixtures = builtins.fromJSON (
     builtins.readFile ../../../../tests/fixtures/lowered-locks.json
   );
@@ -347,14 +356,9 @@ let
   # Synthetic units are injected after lowering; only solver data is in a lock.
   lockExternalLowered = loweredProject lockExternalSrc;
   simpleLibLowered = loweredProject simpleLibSrc;
-  simpleLibLock = builtins.fromJSON (builtins.readFile (simpleLibSrc + "/penance.lock"));
-  stateVarTemplate = pkgs.lib.findFirst (
-    unit: unit.source == "hackage" && unit.name == "StateVar"
-  ) (throw "cache-isolation fixture needs StateVar") lockExternalLowered.externalUnits;
-  lockExternalBaseId =
-    (pkgs.lib.findFirst (
-      unit: unit.name == "base"
-    ) (throw "lock-external needs base") lockExternalLowered.externalUnits).unitId;
+  simpleLibLock = readLock simpleLibSrc;
+  stateVarTemplate = unitNamed "StateVar" lockExternalLowered;
+  lockExternalBaseId = (unitNamed "base" lockExternalLowered).unitId;
   stateVarA = stateVarTemplate // {
     unitId = "StateVar-1.2.2-cache-a";
     flagHash = "aaaaaaaaaaaa";
@@ -419,13 +423,10 @@ let
     ];
   };
   mutateExternalFlagHash =
-    unitId: flagHash: lock:
-    lock
-    // {
-      externalUnits = map (
-        unit: if unit.unitId == unitId then unit // { inherit flagHash; } else unit
-      ) lock.externalUnits;
-    };
+    unitId: flagHash:
+    editUnits (unit: unit.unitId == unitId) (_: {
+      inherit flagHash;
+    });
   cacheIsolationProject =
     lockOverride:
     penanceLib.penanceProject {
@@ -442,58 +443,36 @@ let
     mutateExternalFlagHash stateVarB.unitId "dddddddddddd" cacheIsolationLock
   );
   componentDrvPath = project: component: project.packages.simple-lib.components.${component}.drvPath;
-  danglingLock = simpleLibLock // {
-    packages = map (
-      package:
-      package
-      // {
-        components = map (
-          component:
-          if component.name == "lib" then
-            component // { externalDepends = [ "missing-unit-id" ]; }
-          else
-            component
-        ) package.components;
-      }
-    ) simpleLibLock.packages;
-  };
+  danglingLock = editComponent "lib" (_: {
+    externalDepends = [ "missing-unit-id" ];
+  }) simpleLibLock;
   danglingLowerResult = builtins.tryEval (
     builtins.deepSeq (penanceLib.lowerProject {
       src = simpleLibSrc;
       lockText = builtins.toJSON danglingLock;
     }) true
   );
-  componentQualifiedDependencyLock = simpleLibLowered // {
-    inherit (lockExternalLowered) compiler indexState;
-    externalUnits =
-      builtins.filter (unit: unit.source != "hackage") lockExternalLowered.externalUnits
-      ++ [
-        componentQualifiedStateVarFrontend
-        componentQualifiedStateVarBackend
-        componentQualifiedStateVarMain
-      ];
-    packages = [
+  componentQualifiedDependencyLock =
+    editComponent "lib"
+      (_: {
+        externalDepends = [
+          lockExternalBaseId
+          componentQualifiedStateVarMain.unitId
+        ];
+      })
       (
-        (builtins.head simpleLibLowered.packages)
+        simpleLibLowered
         // {
-          components = map (
-            component:
-            component
-            // {
-              externalDepends =
-                if component.name == "lib" then
-                  [
-                    lockExternalBaseId
-                    componentQualifiedStateVarMain.unitId
-                  ]
-                else
-                  component.externalDepends;
-            }
-          ) (builtins.head simpleLibLowered.packages).components;
+          inherit (lockExternalLowered) compiler indexState;
+          externalUnits =
+            builtins.filter (unit: unit.source != "hackage") lockExternalLowered.externalUnits
+            ++ [
+              componentQualifiedStateVarFrontend
+              componentQualifiedStateVarBackend
+              componentQualifiedStateVarMain
+            ];
         }
-      )
-    ];
-  };
+      );
   componentQualifiedDependencyProject = penanceLib.penanceProject {
     src = simpleLibSrc;
     hackageNix = ../../../penance-hackage;
@@ -530,18 +509,23 @@ let
     );
 in
 {
-  inherit
-    plannerBin
-    repentTool
-    penanceDocs
-    ghcWasmPlanner
-    penanceIfaceCanonicalizerProof
-    penanceParallelDeterminismProof
-    penanceLib
-    loweredLockFixtures
-    loweredProject
-    penanceLowererWasmProvenance
-    penanceComponentQualifiedDependencies
-    penanceUnitCacheIsolation
-    ;
+  packages = {
+    inherit
+      ghcWasmPlanner
+      penanceComponentQualifiedDependencies
+      penanceIfaceCanonicalizerProof
+      penanceLowererWasmProvenance
+      penanceParallelDeterminismProof
+      penanceUnitCacheIsolation
+      plannerBin
+      ;
+  };
+  scope = {
+    inherit
+      penanceDocs
+      loweredProject
+      penanceLib
+      repentTool
+      ;
+  };
 }

@@ -283,8 +283,11 @@ let
       '';
 in
 {
-  inherit
-    repentBenchPlan
-    repentBench
-    ;
+  packages = {
+    inherit
+      repentBench
+      repentBenchPlan
+      ;
+  };
+  scope = { };
 }

@@ -27,6 +27,7 @@ let
   };
   report = project: "${project.packages.consumer.components."exe:report"}/bin/report";
   base = incremental.incrementalBase;
+  consumerOf = project: project.packages.consumer;
 in
 pkgs.runCommand "penance-incremental-proof" { } ''
   mkdir "$out"
@@ -40,13 +41,25 @@ pkgs.runCommand "penance-incremental-proof" { } ''
   # Control: the earlier build has the old values, so stale reuse would show.
   test "$(grep -c before "$out/before")" = 3
 
-  # GHC's output does not depend on the earlier build either. Only the dynamic
-  # interfaces are extra: a clean build leaves them out if nothing needs them.
-  cmp ${incremental.packages.consumer}/lib/*.a ${clean.packages.consumer}/lib/*.a
-  diff -r -x '*.dyn_hi' ${incremental.packages.consumer.iface}/lib/ghc ${clean.packages.consumer.iface}/lib/ghc
+  # GHC's output does not depend on the earlier build either, nor does it have
+  # more parts, such as a dynamic version that nothing needs.
+  diff -r ${consumerOf incremental}/lib ${consumerOf clean}/lib -x package.conf.d
+  diff -r ${(consumerOf incremental).iface}/lib/ghc ${(consumerOf clean).iface}/lib/ghc
+  test -z "$(find ${consumerOf incremental} -name '*.so')"
+
+  # Modules with splices keep their Core for a later build, as `Data` does here.
+  # Dependents must not see it, or every body edit would rebuild them.
+  show_iface() { ${(consumerOf base).seed.ghc}/bin/ghc --show-iface "$1"; }
+  show_iface ${(consumerOf base).seed.objects}/Consumer/Data.hi | grep -q '^extra decls:'
+  for interface in ${(consumerOf base).iface}/lib/ghc/*/Consumer/*.hi; do
+    if show_iface "$interface" | grep -A 3 '^extra decls:'; then
+      echo "$interface has the Core of its module" >&2
+      exit 1
+    fi
+  done
 
   # The program does not keep its objects.
-  if grep -rq -- -compile ${incremental.packages.consumer.components."exe:report"}; then
+  if grep -rq -- -compile ${(consumerOf incremental).components."exe:report"}; then
     echo "the program refers to its objects" >&2
     exit 1
   fi

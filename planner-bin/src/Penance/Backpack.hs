@@ -17,7 +17,7 @@ module Penance.Backpack
 where
 
 import Control.Monad (unless)
-import Data.List (find, nub, partition, sort, sortOn)
+import Data.List (find, nub, partition, sortOn)
 import qualified Data.Map.Lazy as LazyMap
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
@@ -29,15 +29,15 @@ import Distribution.Pretty (prettyShow)
 import Distribution.Types.ComponentId (mkComponentId)
 import Distribution.Types.Dependency (Dependency (..))
 import Distribution.Types.IncludeRenaming (IncludeRenaming (..))
-import Distribution.Types.LibraryName (LibraryName (..))
 import Distribution.Types.Mixin (Mixin (..))
 import Distribution.Types.Module (Module (..))
 import Distribution.Types.ModuleRenaming (ModuleRenaming (..))
 import Distribution.Types.PackageName (PackageName)
 import Distribution.Types.UnitId (mkUnitId, unDefUnitId, unsafeMkDefUnitId)
 import qualified Distribution.Compat.NonEmptySet as NonEmptySet
-import Penance.Component (LockComponent (..), LockComponentName (..), PackageLock (..))
-import Penance.ResolvedPlan (LocalComponentUnit (..), ResolvedPlan (..), renderUnitId)
+import Penance.Component (LockComponent (..), PackageLock (..), componentLabel, libraryLabel)
+import Penance.List (sortNub)
+import Penance.ResolvedPlan (LocalComponentUnit (..), ResolvedPlan (..), localUnit, renderUnitId)
 import Penance.Types (ComponentKind (..))
 
 data ComponentLinks = ComponentLinks
@@ -105,9 +105,9 @@ data VisibleModules
     VisibleExcept [String]
   deriving (Eq, Show)
 
-data LocalLibrary = LocalLibrary
+data LocalLibrary scan = LocalLibrary
   { libraryPackage :: PackageName
-  , libraryComponent :: LockComponent
+  , libraryComponent :: LockComponent scan
   , libraryUnitId :: String
   , libraryMixins :: [IncludeRenaming]
   , libraryHoles :: [String]
@@ -117,8 +117,8 @@ data LocalLibrary = LocalLibrary
 type ComponentKey = (String, String)
 
 -- | One use of an indefinite library, before it is known what fills its holes.
-data Include = Include
-  { includeLibrary :: LocalLibrary
+data Include scan = Include
+  { includeLibrary :: LocalLibrary scan
   , includeRequires :: [(String, String)]
   , includeModules :: Maybe [(String, String)]
   }
@@ -127,23 +127,21 @@ data Candidate = Ready Provider | Included Int String
 
 -- | Links of every component of the project. Apply it to the project once: the
 -- components share the work.
-componentLinks :: ResolvedPlan -> [ExternalLibrary] -> [PackageLock] -> ComponentKey -> Either String ComponentLinks
+componentLinks :: ResolvedPlan -> [ExternalLibrary] -> [PackageLock scan] -> ComponentKey -> Either String ComponentLinks
 componentLinks plan externals packages = linksOf
   where
     linksOf key = fromMaybe (Left ("Backpack: unknown component `" ++ showKey key ++ "`")) (Map.lookup key table)
     -- Lazy, because entries refer to those of the libraries they include.
     table =
       LazyMap.fromList
-        [ ((prettyShow owner, renderLockComponentName (lockComponentName component)), linkComponent plan (directExternals owner component) packages linksOf component)
+        [ ((prettyShow owner, componentLabel component), linkComponent plan (directExternals owner component) packages linksOf component)
         | packageLock <- packages
         , let owner = pkgName (package (lockDescription packageLock))
         , component <- lockComponents packageLock
         ]
     directExternals owner component =
       [ library
-      | unit <- resolvedLocalComponents plan
-      , localUnitPackageName unit == owner
-      , localUnitComponent unit == renderLockComponentName (lockComponentName component)
+      | Right unit <- [localUnit plan owner (componentLabel component)]
       , let direct = map renderUnitId (localUnitExternalDepends unit)
       , library <- externals
       , externalLibraryUnitId library `elem` direct
@@ -152,7 +150,7 @@ componentLinks plan externals packages = linksOf
 showKey :: ComponentKey -> String
 showKey (owner, component) = owner ++ ":" ++ component
 
-linkComponent :: ResolvedPlan -> [ExternalLibrary] -> [PackageLock] -> (ComponentKey -> Either String ComponentLinks) -> LockComponent -> Either String ComponentLinks
+linkComponent :: ResolvedPlan -> [ExternalLibrary] -> [PackageLock scan] -> (ComponentKey -> Either String ComponentLinks) -> LockComponent scan -> Either String ComponentLinks
 linkComponent plan externals packages linksOf component = do
   libraries <- concat <$> traverse localLibrary dependencies
   externalIncludes <- concat <$> traverse externalInclude dependencies
@@ -160,25 +158,25 @@ linkComponent plan externals packages linksOf component = do
   renames <- (++ externalIncludes) . concat <$> traverse libraryRenames definite
   externalUnits <- concat <$> traverse externalUnit dependencies
   definiteModules <- Map.unionsWith (++) . (map externalProvides externalIncludes ++) <$> traverse libraryProvides definite
-  includes <- concat <$> traverse includesOf indefinite
+  included <- concat <$> traverse includesOf indefinite
   let provided =
         Map.unionWith (++) (Map.map (map Ready) definiteModules) $
           Map.fromListWith (++)
             [ (exposed, [Included index original])
-            | (index, include) <- zip [0 ..] includes
+            | (index, include) <- zip [0 ..] included
             , (original, exposed) <- fromMaybe (ownModules (includeLibrary include)) (includeModules include)
             ]
       unlisted = unlistedModules externalUnits externalIncludes
-  instantiations <- mergeInstantiations <$> traverse (instantiate includes provided unlisted []) [0 .. length includes - 1]
+  instantiations <- mergeInstantiations <$> traverse (instantiate included provided unlisted []) [0 .. length included - 1]
   pure
     ComponentLinks
       { linkInstantiations = instantiations
       , linkRenames = renames
-      , linkHoles = if isLibrary then nub (sort (lockComponentSignatures component ++ concatMap openHoles instantiations)) else []
+      , linkHoles = if isLibrary then sortNub (lockComponentSignatures component ++ concatMap openHoles instantiations) else []
       }
   where
     info = lockComponentBuildInfo component
-    name = renderLockComponentName (lockComponentName component)
+    name = componentLabel component
     failure message = Left ("Backpack in `" ++ name ++ "`: " ++ message)
     unsupported what = failure (what ++ " is not supported")
     isLibrary = lockComponentKind component == LibraryKind
@@ -197,8 +195,8 @@ linkComponent plan externals packages linksOf component = do
     localLibrary (packageName, libraryName) =
       traverse
         ( \found -> do
-            unit <- localUnit packageName (componentNameOf libraryName)
-            links <- linksOf (prettyShow packageName, componentNameOf libraryName)
+            unit <- unitOf packageName (libraryLabel libraryName)
+            links <- linksOf (prettyShow packageName, libraryLabel libraryName)
             pure
               LocalLibrary
                 { libraryPackage = packageName
@@ -212,23 +210,16 @@ linkComponent plan externals packages linksOf component = do
         | packageLock <- packages
         , pkgName (package (lockDescription packageLock)) == packageName
         , candidate <- lockComponents packageLock
-        , renderLockComponentName (lockComponentName candidate) == componentNameOf libraryName
+        , componentLabel candidate == libraryLabel libraryName
         ]
 
-    localUnit packageName componentName =
-      case [ renderUnitId (localUnitId unit)
-           | unit <- resolvedLocalComponents plan
-           , localUnitPackageName unit == packageName
-           , localUnitComponent unit == componentName
-           ] of
-        [unit] -> Right unit
-        _ -> failure ("the solver has no unique unit for `" ++ prettyShow packageName ++ ":" ++ componentName ++ "`")
+    unitOf owner label = either failure (pure . renderUnitId . localUnitId) (localUnit plan owner label)
 
     externalUnit (packageName, libraryName) =
       case [ externalLibraryUnitId library
            | library <- externals
            , externalLibraryPackage library == packageName
-           , externalLibraryComponent library == componentNameOf libraryName
+           , externalLibraryComponent library == libraryLabel libraryName
            ] of
         units@(_ : _ : _)
           | not (null (mixinsOf packageName libraryName)) ->
@@ -306,7 +297,7 @@ linkComponent plan externals packages linksOf component = do
                   , providerLibrary =
                       LocalProvider
                         { providerPackage = prettyShow (libraryPackage library)
-                        , providerComponent = renderLockComponentName (lockComponentName (libraryComponent library))
+                        , providerComponent = componentLabel (libraryComponent library)
                         }
                   , providerModule = original
                   }
@@ -341,18 +332,18 @@ linkComponent plan externals packages linksOf component = do
           }
 
     -- `path` holds the includes whose holes are being filled, to notice a cycle.
-    instantiate includes provided unlisted path index
+    instantiate included provided unlisted path index
       | index `elem` path = unsupported "two libraries that fill each other's signatures"
       | otherwise = do
-          let include = includes !! index
+          let include = included !! index
               library = includeLibrary include
-              key = (prettyShow (libraryPackage library), renderLockComponentName (lockComponentName (libraryComponent library)))
+              key = (prettyShow (libraryPackage library), componentLabel (libraryComponent library))
               fill hole =
                 let wanted = fromMaybe hole (lookup hole (includeRequires include))
                  in case (Map.lookup wanted provided, unlisted wanted) of
                       (Just [Ready provider], _) -> pure [provider]
                       (Just [Included other original], _) -> do
-                        filler <- instantiate includes provided unlisted (index : path) other
+                        filler <- instantiate included provided unlisted (index : path) other
                         pure [InstanceModule filler original]
                       (Just _, _) -> failure ("signature `" ++ wanted ++ "` has several implementations")
                       (Nothing, []) | not isLibrary -> failure ("no dependency implements signature `" ++ wanted ++ "`")
@@ -411,7 +402,7 @@ linkComponent plan externals packages linksOf component = do
 
     instantiatedUnit (owner, componentName) holes = do
       packageName <- maybe (failure ("invalid package name `" ++ owner ++ "`")) pure (simpleParsec owner)
-      unit <- localUnit packageName componentName
+      unit <- unitOf packageName componentName
       substitution <- Map.fromList <$> traverse holeModule holes
       pure (prettyShow (unDefUnitId (mkDefUnitId (mkComponentId unit) substitution)))
 
@@ -449,7 +440,3 @@ openHoles = concatMap (open . snd) . instantiationHoles
 isDefault :: ModuleRenaming -> Bool
 isDefault DefaultRenaming = True
 isDefault _ = False
-
-componentNameOf :: LibraryName -> String
-componentNameOf LMainLibName = "lib"
-componentNameOf (LSubLibName name) = "lib:" ++ prettyShow name

@@ -153,9 +153,6 @@ let
   benchGhcPackageNames = map (unit: unit.name) (
     builtins.filter (unit: unit.source == "ghc-boot" && unit.name != "base") benchLock.externalUnits
   );
-  benchGhcPackageFlags = pkgs.lib.concatMapStringsSep " " (
-    name: "-package ${name}"
-  ) benchGhcPackageNames;
   crossHaskellCompilerName = "ghc9123";
   crossHaskellCompilerAttr = haskellNixPkgs.haskell-nix.resolve-compiler-name crossHaskellCompilerName;
   crossHaskellTarget = "aarch64-unknown-linux-gnu";
@@ -217,49 +214,42 @@ let
   );
 in
 {
-  inherit
-    ghcWasm
-    haskellNix
-    hackageStateVarVersion
-    stackageResolver
-    system
-    pkgs
-    haskellNixPkgs
-    repentCabalIndexState
-    repentHackageIndex
-    repentHackageRepo
-    repentCabalDir
-    hpkgs
-    toolHpkgs
-    benchHpkgs
-    benchGhc
-    stripBin
-    writeMetadataJson
-    assertCrossHelloElf
-    haskellNixCrossAarch64
-    backpackSrc
-    cSourcesSrc
-    crossHelloSrc
-    hsBootThSrc
-    lockExternalSrc
-    localThDependencySrc
-    moduleCutoff30Src
-    multiInstanceExternalSrc
-    simpleLibSrc
-    benchSrc
-    benchLock
-    benchGhcPackageNames
-    benchGhcPackageFlags
-    crossHaskellCompilerName
-    crossHaskellCompilerAttr
-    crossHaskellTarget
-    patchHadrianRtsRules
-    crossHaskellHadrianFor
-    crossHaskellGhcFor
-    haskellNixCompilerShapeFor
-    stackageStateVarSnapshot
-    stackageStateVarSnapshotHash
-    stackageStateVarSnapshotLine
-    stackageStateVarVersion
-    ;
+  packages = { };
+  scope = {
+    inherit
+      assertCrossHelloElf
+      backpackSrc
+      benchHpkgs
+      benchSrc
+      cSourcesSrc
+      crossHaskellCompilerAttr
+      crossHaskellCompilerName
+      crossHaskellGhcFor
+      crossHaskellTarget
+      crossHelloSrc
+      ghcWasm
+      hackageStateVarVersion
+      haskellNixCompilerShapeFor
+      haskellNixCrossAarch64
+      haskellNixPkgs
+      hpkgs
+      hsBootThSrc
+      localThDependencySrc
+      lockExternalSrc
+      moduleCutoff30Src
+      multiInstanceExternalSrc
+      pkgs
+      repentCabalDir
+      repentCabalIndexState
+      simpleLibSrc
+      stackageResolver
+      stackageStateVarSnapshot
+      stackageStateVarSnapshotHash
+      stackageStateVarVersion
+      stripBin
+      system
+      toolHpkgs
+      writeMetadataJson
+      ;
+  };
 }

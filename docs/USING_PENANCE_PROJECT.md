@@ -44,7 +44,7 @@ For tools and libraries outside Cabal's package graph, declare them directly:
 ```nix
 penance.lib.${system}.penanceProject {
   src = ./.;
-  nativeBuildInputs = [ pkgs.pkg-config ];
+  nativeBuildInputs = [ pkgs.protobuf ];
   buildInputs = [ pkgs.sqlite ];
   runtimeInputs = [ pkgs.git pythonEnv ];
   runtimeEnvironment = {
@@ -59,6 +59,20 @@ local executable with the runtime inputs on `PATH`. Runtime environment values
 are wrapper defaults, so callers can override them. They are embedded in the
 Nix store and must not contain secrets. Project shells receive the same inputs
 and environment.
+
+### Code in other languages
+
+`c-sources`, `cxx-sources`, `asm-sources` and `cmm-sources` work in both modes, with
+their options. They can include the headers of the packages that the component uses,
+and the `_stub.h` files of its `foreign export`s.
+
+For `pkgconfig-depends`, put the package that has the `.pc` file in `buildInputs`.
+Penance adds `pkg-config` itself. `repent` and `cabal` check the version ranges; a
+build does not check them again.
+
+Penance refuses to build a component that uses `extra-bundled-libraries`,
+`extra-library-flavours`, `extra-dynamic-library-flavours`, `ghc-shared-options` or
+`virtual-modules`, since it cannot do what they ask.
 
 ## Rebuilds
 
@@ -96,6 +110,10 @@ A splice that runs any other library fails to compile, and the error mentions
 `x-splice-depends`. Penance itself can overlook one case: a splice that needs an
 orphan instance from a local module, and names nothing else from there. Set the
 field if that happens.
+
+GHC plugins work from Hackage packages and from local ones, with `-fplugin` in
+`ghc-options` or in a module. The code of a plugin runs at compile time like that of a
+splice, so `x-splice-depends` has to name its package too, if you set it.
 
 ## Module mode
 
@@ -342,6 +360,11 @@ changing options needs no new solve. Commit `penance.lock` and
 - `repent --check penance.lock` compares without writing.
 - Constraints in `cabal.project` apply to setup dependencies and build tools too,
   unless they name a scope such as `setup.foo`.
+
+`repent` reads all of `cabal.project`, but the builds do not apply settings there that
+change how packages are compiled, such as `optimization`, `program-options`, or
+`ghc-options` in a `package` section. `repent` warns about each. Put them in the `.cabal`
+files, or in the `ghcOptions` of `penanceProject`.
 
 ### Editor setup
 

@@ -68,19 +68,18 @@ where both do the same work.
 ## All suites
 
 `nix run .#bench` runs everything below and ends with one summary. Results go to
-`.penance/bench-results/`. A new suite is not finished until this command runs it.
+`.penance/bench-results/`. A new suite is not finished until this command runs it: add its
+program to `suites` in `nix/harness/apps.nix`, and a row to `planner-bin/app/bench/Main.hs`.
 
 | App | What it shows |
 |---|---|
 | `bench-workflows` | Speed of developer actions; see above |
 | `bench-megacorp` | Speed on someone else's haskell.nix project; see above |
-| `bench-architecture-phases` | Equivalent targets build with Penance and haskell.nix |
-| `bench-haskell-nix-baseline` | The same, for each haskell.nix feature in scope |
+| `bench-architecture-phases` | Equal targets build with Penance and haskell.nix, for each haskell.nix feature in scope |
 | `bench-architecture-functionality` | Required features, including those that are missing |
 | `bench-rebuild-scenarios` | Exactly which derivations an edit rebuilds |
 | `bench-dynamic-probes` | The Nix primitives that module mode and cutoff rely on |
 | `bench-surface-parity` | Same package and component names as Cabal and haskell.nix |
-| `bench-vs-haskell-nix` | Evaluation and dry-run times of one small project |
 | `validate-hackage-package` | Surface parity for any Hackage package |
 | `bench-stackage-package` | Dependency closure of a package in a Stackage snapshot |
 
@@ -91,11 +90,14 @@ target that is already in the store is marked `(cached)`, and none has a speed g
 `PENANCE_BENCH_HACKAGE_PACKAGE` (default `StateVar-1.2.2`) and
 `PENANCE_BENCH_STACKAGE_PACKAGE` (default `StateVar`).
 
+Each suite writes tab-separated tables below its own directory, and the summary shows the
+columns `scenario`, `status`, `wall_ms` and `built` of every `*.tsv` file there.
+
 ### Matrix suites
 
-`bench-architecture-phases`, `bench-haskell-nix-baseline` and
-`bench-architecture-functionality` read `phase-matrix.json`, `haskell-nix-baseline-matrix.json` and
-`functionality-gap-matrix.json` in `tests/architecture/`. Each row has a status:
+`bench-architecture-phases` and `bench-architecture-functionality` read
+`phase-matrix.json` and `functionality-gap-matrix.json` in `tests/architecture/`. Each
+row has a status:
 
 - `comparison`: both sides build the same thing, at the same optimization level
 - `proof`: a Penance feature that haskell.nix has no equivalent for
@@ -103,7 +105,8 @@ target that is already in the store is marked `(cached)`, and none has a speed g
 
 `failing` rows fail the suite when it runs on its own. `nix run .#bench` records them
 as gaps instead. Add one before starting new work, and change it only when a real
-target exists.
+target exists. The check `benchmark-matrices` fails if a row names a target that the
+flake does not have.
 
 ```sh
 nix run .#bench-architecture-phases -- --list
@@ -116,9 +119,11 @@ the results. It checks reproducibility and is not a rebuild time.
 
 ### Rebuild scenarios
 
-Each scenario in `tests/architecture/rebuild-scenarios.json` builds a target, edits a
-copy of the source, and compares what is rebuilt with an exact list or a maximum.
-Module-mode scenarios read this from real build logs, others from a dry run.
+Each scenario in `tests/architecture/rebuild-scenarios.json` builds a target in a copy of
+the flake, makes its `edit`, builds again, and compares what Nix built with `expected`.
+With `"mode": "component"`, `expected` has the names of derivations. With
+`"mode": "module"` it has `planner`, `module:FILE` and `assemble`. An edit with
+`"changesInterface": true` also adds an export.
 
 ### Hackage and Stackage
 
@@ -128,7 +133,9 @@ nix run .#bench-stackage-package -- nightly-2026-03-27 StateVar
 nix run .#bench-stackage-package -- --dry-run nightly-2026-03-27 servant
 ```
 
-The first compares names only, and does not show that the package compiles.
+The first compares names only, and does not show that the package compiles. The second
+times Penance's plan, and haskell.nix's build of the package with its dependencies. Both
+make a project that `nix/harness/package-comparison.nix` builds.
 
 ## What the checks cover
 
@@ -144,11 +151,17 @@ The first compares names only, and does not show that the package compiles.
 | `incremental` | `incrementalFrom` recompiles only what changed, with the same result |
 | `hie` | HLS checks projects with the `hie.yaml` that `repent` writes, without Cabal |
 | `backpack-*` | See [Backpack](BACKPACK.md) |
+| `benchmark-matrices`, `workflow-bench-static` | Benchmark targets exist, no proof is left out, scripts have no lint, and the generated project is current |
 | `generated-modules`, `custom-setup`, `c-sources`, `native-name-collision` | Preprocessors, setup scripts, C code and native libraries |
+| `same-as-cabal` | The programs of nearly all fixtures print the same when Cabal builds them |
+| `unsupported-field` | Penance refuses a `.cabal` field that it cannot follow, in that component only |
 | `shared-package-set`, `dependency-inputs`, `first-lock-shell` | The matching parts of `penanceProject` |
 | `*-9_14` | The same with GHC 9.14 |
 
-Module mode needs `dynamic-derivations` and `recursive-nix`, which CI does not enable.
-Its proofs are packages, such as `penanceModuleDependencies`,
-`penanceGeneratedModulesDyndrv` and `penanceGranularityEquivalence`, and run with the
-functionality suite.
+Module mode needs `dynamic-derivations` and `recursive-nix`, which `nix flake check` must
+work without. Its proofs are packages, such as `penanceModuleDependencies` and
+`penanceSameAsCabalModule`, with a row in `functionality-gap-matrix.json`.
+
+CI builds all checks on Linux and macOS, and all targets in that matrix on Linux, so a new
+one needs no change there. `benchmark-matrices` fails if a package has no check, row or
+script that builds it.

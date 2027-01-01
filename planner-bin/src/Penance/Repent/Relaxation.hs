@@ -36,7 +36,7 @@ resolveRelaxations
   :: (String -> IO BS.ByteString)
   -> CompilerId
   -> [AllowNewer]
-  -> [PackageLock]
+  -> [PackageLock scan]
   -> ResolvedPlan
   -> IO (ResolvedPlan, [AllowNewer])
 resolveRelaxations readCabalFile compiler entries packages plan = do

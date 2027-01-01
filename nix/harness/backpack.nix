@@ -201,8 +201,14 @@ in
             # sandbox lacks. The first run only writes that script.
             haskell-language-server typecheck $sources > /dev/null 2>&1 || true
             patchShebangs "$HOME/.cache/hie-bios"
-            haskell-language-server typecheck $sources > hls.log 2>&1 || { cat hls.log >&2; exit 1; }
-            grep ' 0 files failed' hls.log | tee "$out/hls"
+            ${import ./hls-typecheck.nix}
+            hls_typecheck $sources > "$out/hls"
+
+            printf '\nbroken :: Int\nbroken = "no"\n' >> "$(echo "$sources" | head -n 1)"
+            if hls_typecheck $sources > /dev/null 2>&1; then
+              echo "HLS missed a type error" >&2
+              exit 1
+            fi
           '';
     in
     pkgs.linkFarm "penance-backpack-projection" {

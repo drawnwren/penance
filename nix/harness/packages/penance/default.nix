@@ -1,7 +1,6 @@
 {
   assertCrossHelloElf,
   backpackSrc,
-  benchGhcPackageFlags,
   benchHpkgs,
   benchSrc,
   cSourcesSrc,
@@ -32,16 +31,8 @@
 }:
 let
   inherit (penanceLib) penanceProject;
+  inherit (import ../../lock.nix { inherit (pkgs) lib; }) editComponent readLock unitNamed;
   penanceBenchShellGhc = penanceBenchDevShell.passthru.penanceGhc;
-  # Real program builds in both modes, for the haskell.nix comparison.
-  penanceBenchComponent = penanceBenchViaLock;
-  penanceBenchModule =
-    (penanceProject {
-      src = benchSrc;
-      compiler = "ghc-9.12.3";
-      index-state = "2026-02-01T00:00:00Z";
-      mode = "module";
-    }).packages."penance-bench".components."exe:penance-bench";
   penanceBenchLockProject = penanceProject {
     src = benchSrc;
     compiler = "ghc-9.12.3";
@@ -80,6 +71,11 @@ let
     mode = "component";
   };
   cSourcesExecutable = cSourcesProject.packages."c-sources".components."exe:c-sources";
+  # GHC reuses every module, and so does not write their headers again.
+  cSourcesAgain = penanceProject {
+    src = cSourcesSrc;
+    incrementalFrom.src = cSourcesSrc;
+  };
   dependencyBuildInput = pkgs.writeTextDir "include/penance_build_input.h" ''
     #define PENANCE_BUILD_INPUT_BIAS 1
   '';
@@ -91,25 +87,9 @@ let
   '';
   # Overrides of build options apply to the lowered project; the lock only holds
   # what the solver decided.
-  cSourcesLowered = loweredProject cSourcesSrc;
-  cSourcesDependencyLock = cSourcesLowered // {
-    packages = map (
-      package:
-      package
-      // {
-        components = map (
-          component:
-          if component.name == "lib" then
-            component
-            // {
-              ccOptions = (component.ccOptions or [ ]) ++ [ "-DPENANCE_BUILD_INPUT_PROBE" ];
-            }
-          else
-            component
-        ) package.components;
-      }
-    ) cSourcesLowered.packages;
-  };
+  cSourcesDependencyLock = editComponent "lib" (component: {
+    ccOptions = component.ccOptions or [ ] ++ [ "-DPENANCE_BUILD_INPUT_PROBE" ];
+  }) (loweredProject cSourcesSrc);
   dependencyInputsProject = penanceProject {
     src = cSourcesSrc;
     compiler = "ghc-9.12.3";
@@ -132,6 +112,7 @@ let
         mkdir -p "$out"
         ${cSourcesExecutable}/bin/c-sources > "$out/output.txt"
         grep -qx 42 "$out/output.txt"
+        test "$(${cSourcesAgain.packages."c-sources".components."exe:c-sources"}/bin/c-sources)" = 42
       '';
   penanceDependencyInputs =
     assert builtins.elem dependencyBuildInput dependencyInputsExecutable.compile.buildInputs;
@@ -174,25 +155,9 @@ let
   };
   localThConsumer =
     localThDependencyProject.packages."local-th-consumer".components."exe:local-th-consumer";
-  localThLowered = loweredProject localThDependencySrc;
-  localThInterfaceLock = localThLowered // {
-    packages = map (
-      package:
-      if package.name == "local-th-consumer" then
-        package
-        // {
-          components = map (
-            component:
-            if component.name == "exe:local-th-consumer" then
-              component // { needsFullDb = false; }
-            else
-              component
-          ) package.components;
-        }
-      else
-        package
-    ) localThLowered.packages;
-  };
+  localThInterfaceLock = editComponent "exe:local-th-consumer" (_: {
+    needsFullDb = false;
+  }) (loweredProject localThDependencySrc);
   localThInterfaceProject = penanceProject {
     src = localThDependencySrc;
     compiler = "ghc-9.12.3";
@@ -226,24 +191,9 @@ let
     multiInstanceExternalProject.packages."multi-instance-external".components."exe:consumer-enabled";
   multiInstanceDisabled =
     multiInstanceExternalProject.packages."multi-instance-external".components."exe:consumer-disabled";
-  multiInstanceRawLock = builtins.fromJSON (
-    builtins.readFile (multiInstanceExternalSrc + "/penance.lock")
-  );
-  multiInstanceCorruptLock = multiInstanceRawLock // {
-    packages = map (
-      package:
-      package
-      // {
-        components = map (
-          component:
-          if component.name == "exe:consumer-enabled" then
-            component // { externalDepends = [ "missing-hashable-unit" ]; }
-          else
-            component
-        ) package.components;
-      }
-    ) multiInstanceRawLock.packages;
-  };
+  multiInstanceCorruptLock = editComponent "exe:consumer-enabled" (_: {
+    externalDepends = [ "missing-hashable-unit" ];
+  }) (readLock multiInstanceExternalSrc);
   multiInstanceCorruptResult = builtins.tryEval (
     builtins.deepSeq (penanceLib.lowerProject {
       src = multiInstanceExternalSrc;
@@ -273,83 +223,6 @@ let
         cp ${multiInstanceDisabled.compile}/metadata.json "$out/disabled-metadata.json"
         printf '%s\n' rejected > "$out/corrupted-edge.txt"
       '';
-  mkPenanceModuleGranularBench =
-    name:
-    let
-      core =
-        pkgs.runCommand "${name}-core"
-          {
-            nativeBuildInputs = [
-              benchHpkgs.ghc
-              pkgs.findutils
-              pkgs.gnugrep
-              plannerBin
-            ];
-          }
-          ''
-            mkdir -p "$out/bin" build
-            cp -R ${benchSrc} source
-            chmod -R u+w source
-            cd source
-
-            dep_flags=(
-              -dep-suffix ""
-              -include-pkg-deps
-              -isrc
-              -iapp
-              -odir ../build
-              -hidir ../build
-              ${benchGhcPackageFlags}
-            )
-            ghc -M "''${dep_flags[@]}" -dep-makefile "$out/module-deps.mk" app/Main.hs src/Bench/*.hs
-
-            penance-plan module-order \
-              --makefile "$out/module-deps.mk" \
-              --out "$out/module-order.txt"
-            penance-plan module-plan \
-              --makefile "$out/module-deps.mk" \
-              --lock ${pkgs.writeText "penance-bench-lowered.json" (builtins.toJSON (loweredProject benchSrc))} \
-              --component exe:penance-bench \
-              --out "$out/module-plan.json"
-
-            common_flags=(
-              -isrc
-              -iapp
-              -i../build
-              -odir ../build
-              -hidir ../build
-              ${benchGhcPackageFlags}
-            )
-            : > "$out/compile-log.txt"
-            while IFS= read -r module; do
-              echo "$module" >> "$out/compile-log.txt"
-              extra_flags=()
-              if [ "$module" = "src/Bench/TH.hs" ]; then
-                extra_flags=(-dynamic-too)
-              fi
-              ghc "''${common_flags[@]}" "''${extra_flags[@]}" -c "$module"
-            done < "$out/module-order.txt"
-            ghc \
-              -o "$out/bin/penance-bench" \
-              $(find ../build -name '*.o' | sort) \
-              ${benchGhcPackageFlags}
-            ${stripBin} -x "$out/bin/penance-bench"
-
-            "$out/bin/penance-bench" > "$out/output.txt"
-            grep -q "generated:penance-bench" "$out/output.txt"
-          '';
-    in
-    pkgs.runCommand name { } ''
-      mkdir -p "$out/bin"
-      ln -s ${core}/bin/penance-bench "$out/bin/penance-bench"
-      cp ${core}/module-deps.mk "$out/module-deps.mk"
-      cp ${core}/module-order.txt "$out/module-order.txt"
-      cp ${core}/module-plan.json "$out/module-plan.json"
-      cp ${core}/compile-log.txt "$out/compile-log.txt"
-      cp ${core}/output.txt "$out/output.txt"
-      "$out/bin/penance-bench" > "$out/output.txt.check"
-      cmp ${core}/output.txt "$out/output.txt.check"
-    '';
   # Shared verification tail for both sides of the
   # HN-tests-benches-checks comparison row: the row only measures
   # equivalent work if both sides run the same checks and emit the
@@ -368,10 +241,7 @@ let
     ${runBenchChecks "${penanceBenchTestViaLock}/bin/penance-bench-test" "${penanceBenchBenchmarkViaLock}/bin/penance-bench-benchmark"}
   '';
   # The locked StateVar unit, as every consumer of the lock gets it.
-  stateVarUnitId =
-    (pkgs.lib.findFirst (unit: unit.name == "StateVar") (throw "lock-external must lock StateVar")
-      (builtins.fromJSON (builtins.readFile (lockExternalSrc + "/penance.lock"))).externalUnits
-    ).unitId;
+  stateVarUnitId = (unitNamed "StateVar" (readLock lockExternalSrc)).unitId;
   penanceStateVarUnit =
     penanceLockExternalProject.packages."lock-external".externalPackages.${stateVarUnitId};
   mkLibraryManifest =
@@ -574,57 +444,47 @@ let
       };
 in
 {
-  inherit
-    penanceBenchShellGhc
-    penanceBenchComponent
-    penanceBenchModule
-    penanceBenchLockProject
-    penanceBenchSurface
-    penanceBenchLibViaLock
-    penanceBenchViaLock
-    penanceBenchTestViaLock
-    penanceBenchBenchmarkViaLock
-    penanceBenchDevShell
-    penanceBenchO1LockProject
-    penanceBenchO1ViaLock
-    penanceSimpleLibLockProject
-    penanceSimpleLibViaLock
-    cSourcesProject
-    cSourcesExecutable
-    penanceCSources
-    penanceDependencyInputs
-    penanceLockExternalProject
-    penanceLockExternalViaLock
-    localThDependencyProject
-    localThConsumer
-    penanceLocalThDependency
-    multiInstanceExternalProject
-    multiInstanceEnabled
-    multiInstanceDisabled
-    penanceMultiInstanceExternal
-    mkPenanceModuleGranularBench
-    runBenchChecks
-    penanceBenchChecks
-    mkLibraryManifest
-    mkShellProof
-    mkCrossExecutableManifest
-    penanceProject
-    penanceBackpackInstances
-    penanceBackpackLayers
-    penanceBackpackModules
-    penanceBackpackMixins
-    penanceBackpackProjection
-    penanceCustomSetup
-    penanceGhc914
-    penanceGhc914Dyndrv
-    penanceGeneratedModules
-    penanceBackpackRebuildMatrix
-    mkVariantBundle
-    penanceHackageStateVar
-    penanceStackageStateVar
-    penanceBenchShell
-    penanceBackpackReal
-    penanceCrossHaskellGhc
-    penanceHaskellAarch64LinuxReal
-    ;
+  packages = {
+    inherit
+      penanceBackpackInstances
+      penanceBackpackLayers
+      penanceBackpackMixins
+      penanceBackpackModules
+      penanceBackpackProjection
+      penanceBackpackReal
+      penanceBackpackRebuildMatrix
+      penanceBenchChecks
+      penanceBenchDevShell
+      penanceBenchLibViaLock
+      penanceBenchShell
+      penanceBenchShellGhc
+      penanceBenchSurface
+      penanceBenchViaLock
+      penanceCSources
+      penanceCustomSetup
+      penanceDependencyInputs
+      penanceGeneratedModules
+      penanceGhc914
+      penanceGhc914Dyndrv
+      penanceHackageStateVar
+      penanceHaskellAarch64LinuxReal
+      penanceLocalThDependency
+      penanceLockExternalViaLock
+      penanceMultiInstanceExternal
+      penanceSimpleLibViaLock
+      penanceStackageStateVar
+      ;
+  };
+  scope = {
+    inherit
+      penanceBenchO1ViaLock
+      mkCrossExecutableManifest
+      mkLibraryManifest
+      mkShellProof
+      mkVariantBundle
+      penanceCrossHaskellGhc
+      penanceProject
+      runBenchChecks
+      ;
+  };
 }

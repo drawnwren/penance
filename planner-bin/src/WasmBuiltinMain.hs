@@ -55,7 +55,7 @@ plan input = do
   lockText <- attribute input "lock" >>= readNixString
   readSource <- attribute input "readSource"
   lowered <-
-    case decodeUtf8 (BS.unpack lockText) >>= Json.parseJson of
+    case decodeUtf8 lockText >>= Json.parseJson of
       Left err -> pure (Left ("penance.lock: " ++ err))
       Right lock -> lowerProject (sourceReader readSource) lock
   let result = either (\err -> ("error", Json.string err)) ((,) "project") lowered
@@ -79,7 +79,7 @@ readNixString value = do
 
 withText :: String -> (Ptr Word8 -> Word32 -> IO a) -> IO a
 withText text use =
-  Unsafe.unsafeUseAsCStringLen (BS.pack (encodeUtf8 text)) $ \(bytes, size) ->
+  Unsafe.unsafeUseAsCStringLen (encodeUtf8 text) $ \(bytes, size) ->
     use (castPtr bytes) (fromIntegral size)
 
 abortToNix :: String -> IO a

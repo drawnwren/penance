@@ -16,7 +16,7 @@ import qualified Data.ByteString as BS
 import Data.Char (toLower)
 import Data.List (find, isInfixOf, isPrefixOf, nub, sort, sortOn, (\\))
 import qualified Data.Map.Strict as Map
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isJust, maybeToList)
 import qualified Data.Set as Set
 import Distribution.Compiler (CompilerFlavor (GHC))
 import Distribution.PackageDescription
@@ -29,6 +29,7 @@ import Distribution.PackageDescription
   , Library (..)
   , ModuleReexport (..)
   , PackageDescription (..)
+  , PkgconfigDependency (..)
   , buildType
   , foreignLibVersion
   , hcOptions
@@ -38,8 +39,7 @@ import Distribution.PackageDescription
 import Distribution.Parsec (simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Distribution.System (ClassificationStrictness (Compat), Platform (..), classifyArch, classifyOS)
-import Language.Haskell.Extension (Language (Haskell98))
-import Penance.Autogen (cabalModule, dataDirMarker)
+import Penance.Autogen (cabalModules, dataDirMarker)
 import Penance.Backpack
   ( ComponentLinks (..)
   , ExternalLibrary (..)
@@ -56,6 +56,7 @@ import Penance.Component
 import Penance.Json (Json (..))
 import qualified Penance.Json as Json
 import Penance.Json.Decode
+import Penance.List (sortNub)
 import Penance.ResolvedPlan
 import Penance.Splices (SourceModule (..), splicedModules)
 import Penance.Types (CompilerId (..), ComponentKind (..), PenanceSchema (..), renderComponentKind, renderPenanceSchema)
@@ -107,7 +108,7 @@ data LoadedProject = LoadedProject
   , loadedPackageSetHash :: Maybe String
   , loadedPlan :: ResolvedPlan
   , loadedLibraries :: [ExternalLibrary]
-  , loadedPackages :: [PackageLock]
+  , loadedPackages :: [PackageLock Scan]
   , loadedExternalUnits :: [Json]
   , -- | Each package's flags, and what its setup script depends on.
     loadedSetups :: [(String, ([(String, Bool)], [UnitId]))]
@@ -150,7 +151,7 @@ checkAllowNewer readSource locked = do
   declared <-
     except $ case contents of
       Nothing -> Right []
-      Just bytes -> decodeUtf8 (BS.unpack bytes) >>= fmap projectAllowNewer . parseCabalProject
+      Just bytes -> decodeUtf8 bytes >>= fmap projectAllowNewer . parseCabalProject
   when (map renderAllowNewer declared /= locked) . except . Left $
     "cabal.project: `allow-newer` changed since the last solve; run `repent`"
 
@@ -235,7 +236,7 @@ validateUnits packages external = do
         "hackage" -> Left "hackage external unit requires sdist, flagHash, and nixExpression"
         _ -> Left ("unsupported external unit source `" ++ source ++ "`")
 
-loadPackage :: Monad m => (FilePath -> m (Maybe BS.ByteString)) -> CompilerId -> Platform -> SolvedPackage -> ExceptT String m PackageLock
+loadPackage :: Monad m => (FilePath -> m (Maybe BS.ByteString)) -> CompilerId -> Platform -> SolvedPackage -> ExceptT String m (PackageLock Scan)
 loadPackage readSource compiler platform solved = do
   cabalBytes <-
     lift (readSource (solvedCabalFile solved))
@@ -245,12 +246,12 @@ loadPackage readSource compiler platform solved = do
       found = (prettyShow (pkgName identifier), prettyShow (pkgVersion identifier))
       components = componentsFromDescription configured
   when (found /= (solvedName solved, solvedVersion solved)) $ stale "the package name or version"
-  let names = map (renderLockComponentName . lockComponentName) components
+  let names = map (componentLabel) components
       solvedNames = map solvedComponentName (solvedComponents solved)
   unless (null (names \\ solvedNames) && null (solvedNames \\ names)) $ stale "the set of components"
   mapM_ checkDependencies components
   when (buildType configured == Custom && null (solvedSetupDepends solved)) $ stale "`build-type`"
-  classified <- lift (traverse (classifyLockComponent readSource (solvedPath solved)) components)
+  classified <- lift (traverse (scanComponent readSource (solvedPath solved)) components)
   pure
     PackageLock
       { lockPackagePath = solvedPath solved
@@ -262,7 +263,7 @@ loadPackage readSource compiler platform solved = do
     failure message = except (Left (solvedCabalFile solved ++ ": " ++ message))
     stale what = failure (what ++ " changed since the last solve; run `repent`")
     checkDependencies component = do
-      let name = renderLockComponentName (lockComponentName component)
+      let name = componentLabel component
           declared = (componentDependencies component, componentToolDependencies component)
       case [(solvedDependencies entry, solvedToolDependencies entry) | entry <- solvedComponents solved, solvedComponentName entry == name] of
         [recorded] | recorded == declared -> pure ()
@@ -289,14 +290,14 @@ solvedPlan platform packages instantiated =
     , resolvedLocalFlags = Map.empty
     }
 
-packageNameOf :: PackageLock -> String
+packageNameOf :: PackageLock scan -> String
 packageNameOf = prettyShow . pkgName . package . lockDescription
 
-loweredPackage :: ResolvedPlan -> ((String, String) -> Either String ComponentLinks) -> [(String, ([(String, Bool)], [UnitId]))] -> Map.Map String (Map.Map String SourceModule) -> PackageLock -> Either String Json
+loweredPackage :: ResolvedPlan -> ((String, String) -> Either String ComponentLinks) -> [(String, ([(String, Bool)], [UnitId]))] -> Map.Map String (Map.Map String SourceModule) -> PackageLock Scan -> Either String Json
 loweredPackage plan linksOf setups libraries packageLock = do
   let configured = lockDescription packageLock
       name = packageNameOf packageLock
-  components <- traverse (loweredComponent plan linksOf libraries configured name) (sortOn lockComponentName (lockComponents packageLock))
+  components <- traverse (loweredComponent plan linksOf libraries configured name) (sortOn componentLabel (lockComponents packageLock))
   pure . Json.object $
     [ ("name", Json.string name)
     , ("version", Json.string (prettyShow (pkgVersion (package configured))))
@@ -311,9 +312,9 @@ loweredPackage plan linksOf setups libraries packageLock = do
                , ("flags", Json.stringArray [(if enabled then "" else "-") ++ flag | (flag, enabled) <- flags])
                , ( "missing"
                  , Json.object
-                     [ (renderLockComponentName (lockComponentName component), Json.stringArray missing)
-                     | component <- sortOn lockComponentName (lockComponents packageLock)
-                     , let missing = [module' | module' <- lockComponentMissing component, isNothing (cabalModule configured module')]
+                     [ (componentLabel component, Json.stringArray missing)
+                     | component <- sortOn componentLabel (lockComponents packageLock)
+                     , let (_, missing) = cabalModules configured (scanMissing (lockComponentScan component))
                      , not (null missing)
                      ]
                  )
@@ -323,61 +324,68 @@ loweredPackage plan linksOf setups libraries packageLock = do
          , Just (flags, depends) <- [lookup name setups]
          ]
 
-loweredComponent :: ResolvedPlan -> ((String, String) -> Either String ComponentLinks) -> Map.Map String (Map.Map String SourceModule) -> PackageDescription -> String -> LockComponent -> Either String Json
+loweredComponent :: ResolvedPlan -> ((String, String) -> Either String ComponentLinks) -> Map.Map String (Map.Map String SourceModule) -> PackageDescription -> String -> LockComponent Scan -> Either String Json
 loweredComponent plan linksOf libraries configured packageName component = do
-  planned <- localComponentPlan plan packageName (renderLockComponentName (lockComponentName component))
-  links <- linksOf (packageName, renderLockComponentName (lockComponentName component))
+  planned <- localUnit plan (pkgName (package configured)) (componentLabel component)
+  links <- linksOf (packageName, componentLabel component)
   declared <- spliceDepends packageName component
   foreignLibrary <- traverse (foreignLibraryJson packageName (resolvedPlatform plan)) (find isThis (foreignLibs configured))
   let splices = if isJust declared then declared else foundSpliceDepends libraries links packageName component
   pure . Json.object $
-    [ ("name", Json.string (renderLockComponentName (lockComponentName component)))
+    [ ("name", Json.string (componentLabel component))
     , ("unitId", Json.string (renderUnitId (localUnitId planned)))
     , ("kind", Json.string (renderComponentKind (lockComponentKind component)))
-    , ("sourceDirs", Json.stringArray (sort (map prettyShow (hsSourceDirs buildInfo'))))
-    , ("modules", Json.stringArray (sort (lockComponentModules component)))
+    , ("sourceDirs", Json.stringArray (componentSourceDirs buildInfo'))
+    , ("modules", Json.stringArray (sort (maybeToList (lockComponentMain component) ++ lockComponentModules component)))
     , ("main", maybe Json.JsonNull Json.string (lockComponentMain component))
     , ("signatures", Json.stringArray (sort (lockComponentSignatures component)))
     , ("dependencies", Json.stringArray (componentDependencies component))
     , ("externalDepends", Json.stringArray (map renderUnitId (localUnitExternalDepends planned)))
     , ("externalExeDepends", Json.stringArray (map renderUnitId (localUnitExternalExeDepends planned)))
-    , ("defaultExtensions", Json.stringArray (sort (map prettyShow (defaultExtensions buildInfo'))))
-    , ("needsFullDb", Json.bool (lockComponentNeedsFullDb component))
-    , ("defaultLanguage", Json.string (prettyShow (fromMaybe Haskell98 (defaultLanguage buildInfo'))))
+    , ("defaultExtensions", Json.stringArray (componentExtensions buildInfo'))
+    , ("needsFullDb", Json.bool (scanRunsCode (lockComponentScan component)))
+    , ("defaultLanguage", Json.string (componentLanguage buildInfo'))
     ]
       ++ maybe [] (\names -> [("spliceDepends", Json.stringArray names)]) splices
       ++ optionalStringArray "ghcOptions" (hcOptions GHC buildInfo')
       ++ optionalStringArray "cppOptions" (cppOptions buildInfo')
-      ++ optionalStringArray "cSources" (cSources buildInfo')
+      ++ optionalStringArray "foreignSources" (componentForeignSources buildInfo')
       ++ optionalStringArray "includeDirs" (includeDirs buildInfo')
       ++ optionalStringArray "includes" (includes buildInfo')
       ++ optionalStringArray "installIncludes" (installIncludes buildInfo')
       ++ optionalStringArray "ccOptions" (ccOptions buildInfo')
+      ++ optionalStringArray "cxxOptions" (cxxOptions buildInfo')
+      ++ optionalStringArray "asmOptions" (asmOptions buildInfo')
+      ++ optionalStringArray "cmmOptions" (cmmOptions buildInfo')
+      ++ optionalStringArray "hsc2hsOptions" (hsc2hsOptions buildInfo')
+      -- `repent` checked the version ranges against the packages it found.
+      ++ optionalStringArray "pkgconfigDepends" (nub [prettyShow name | PkgconfigDependency name _range <- pkgconfigDepends buildInfo'])
       ++ optionalStringArray "ldOptions" (ldOptions buildInfo')
       ++ optionalStringArray "extraLibs" (extraLibs buildInfo')
+      ++ optionalStringArray "extraGhciLibs" (extraGHCiLibs buildInfo')
       ++ optionalStringArray "extraLibDirs" (extraLibDirs buildInfo')
       ++ optionalStringArray "frameworks" (frameworks buildInfo')
       ++ optionalStringArray "extraFrameworkDirs" (extraFrameworkDirs buildInfo')
+      ++ optionalStringArray "unsupported" [name | (name, uses) <- unsupportedFields, uses buildInfo']
       ++ [("generated", Json.array generated) | not (null generated)]
       ++ maybe [] (\fields -> [("foreignLibrary", fields)]) foreignLibrary
       -- Splices may read the files a package ships, so only they depend on them.
-      ++ (if lockComponentNeedsFullDb component then optionalStringArray "extraFiles" shippedFiles else [])
+      ++ (if scanRunsCode (lockComponentScan component) then optionalStringArray "extraFiles" shippedFiles else [])
       ++ optionalStringArray "holes" (linkHoles links)
       ++ [("mixins", Json.array (map renameJson (linkRenames links))) | not (null (linkRenames links))]
       ++ [("instantiations", Json.array (map instantiationJson (linkInstantiations links))) | not (null (linkInstantiations links))]
   where
     buildInfo' = lockComponentBuildInfo component
-    isThis flib = "flib:" ++ prettyShow (foreignLibName flib) == renderLockComponentName (lockComponentName component)
+    isThis flib = "flib:" ++ prettyShow (foreignLibName flib) == componentLabel component
     generated =
-      [Json.object [("module", Json.string name), ("source", Json.string source)] | (name, source) <- lockComponentGenerated component]
+      [Json.object [("module", Json.string name), ("source", Json.string source)] | (name, source) <- scanGenerated (lockComponentScan component)]
         ++ [ Json.object $
                [("module", Json.string name), ("text", Json.string text)]
                  ++ (if dataDirMarker `isInfixOf` text then [("dataDir", Json.string (inDataDir "")), ("dataFiles", Json.stringArray (sort (dataFiles configured)))] else [])
-           | name <- lockComponentMissing component
-           , Just text <- [cabalModule configured name]
+           | (name, text) <- fst (cabalModules configured (scanMissing (lockComponentScan component)))
            ]
     -- Patterns, which Nix matches against the files.
-    shippedFiles = nub (sort (extraSrcFiles configured ++ map inDataDir (dataFiles configured)))
+    shippedFiles = sortNub (extraSrcFiles configured ++ map inDataDir (dataFiles configured))
     inDataDir path = case dataDir configured of
       directory | directory `elem` ["", "."] -> path
       directory -> directory </> path
@@ -423,29 +431,29 @@ instantiationJson instantiation =
     providerJson (Hole hole) = Json.object [("hole", Json.string hole)]
     providerJson (InstanceModule nested original) =
       Json.object [("instantiation", instantiationJson nested), ("module", Json.string original)]
-    providerJson UnitModule {providerUnitId = unit, providerLibrary = library, providerModule = original} =
+    providerJson UnitModule {providerUnitId = unit, providerLibrary = provider, providerModule = original} =
       Json.object $
         [ ("unitId", Json.string unit)
         , ("module", Json.string original)
         ]
-          ++ case library of
+          ++ case provider of
             LocalProvider {providerPackage = owner, providerComponent = provided} ->
               [("package", Json.string owner), ("component", Json.string provided)]
             ExternalProvider -> []
 
 -- | The packages whose code this component's splices run, if it says so. Without
 -- the field, splices may run any dependency.
-spliceDepends :: String -> LockComponent -> Either String (Maybe [String])
+spliceDepends :: String -> LockComponent Scan -> Either String (Maybe [String])
 spliceDepends owner component =
-  case [value | (field, value) <- customFieldsBI buildInfo', map toLower field == spliceField] of
+  case [value | (name, value) <- customFieldsBI buildInfo', map toLower name == spliceField] of
     [] -> Right Nothing
     values -> do
-      let names = nub (sort (concatMap (words . map commaToSpace) values))
+      let names = sortNub (concatMap (words . map commaToSpace) values)
       case filter (`notElem` dependencies) names of
         [] -> Right (Just names)
         unknown : _ ->
           Left
-            ( owner ++ ":" ++ renderLockComponentName (lockComponentName component)
+            ( owner ++ ":" ++ componentLabel component
                 ++ ": `" ++ spliceField ++ "` names `" ++ unknown ++ "`, which is not in build-depends"
             )
   where
@@ -456,28 +464,28 @@ spliceDepends owner component =
 
 -- | The modules of each package's main library, by package. Those without a
 -- Haskell source have an empty one, which says nothing about them.
-mainLibraries :: [PackageLock] -> Map.Map String (Map.Map String SourceModule)
+mainLibraries :: [PackageLock Scan] -> Map.Map String (Map.Map String SourceModule)
 mainLibraries packages =
   Map.fromList
-    [ (packageNameOf entry, Map.union (lockComponentSources component) (Map.fromList [(name, unknown) | name <- others component ++ reexports entry]))
+    [ (packageNameOf entry, Map.union (scanSources (lockComponentScan component)) (Map.fromList [(name, unknown) | name <- others component ++ reexports entry]))
     | entry <- packages
     , component <- lockComponents entry
-    , renderLockComponentName (lockComponentName component) == "lib"
+    , componentLabel component == "lib"
     ]
   where
-    others component = lockComponentMissing component ++ map fst (lockComponentGenerated component)
+    others component = scanMissing (lockComponentScan component) ++ map fst (scanGenerated (lockComponentScan component))
     reexports entry = [prettyShow (moduleReexportName item) | item <- maybe [] reexportedModules (library (lockDescription entry))]
     unknown = SourceModule {sourcePath = "", sourceBytes = BS.empty, sourceExtensions = [], sourceSplices = False}
 
 -- | The same, found by reading the splices of a component that does not say.
-foundSpliceDepends :: Map.Map String (Map.Map String SourceModule) -> ComponentLinks -> String -> LockComponent -> Maybe [String]
+foundSpliceDepends :: Map.Map String (Map.Map String SourceModule) -> ComponentLinks -> String -> LockComponent Scan -> Maybe [String]
 foundSpliceDepends libraries links owner component
-  | not (lockComponentNeedsFullDb component) = Nothing
+  | not (scanRunsCode (lockComponentScan component)) = Nothing
   -- These change which module a name means, or the source itself.
   | not (null (mixins info) && null (signatures' links) && null (linkInstantiations links) && null (linkRenames links)) = Nothing
   | any changesSource (hcOptions GHC info) = Nothing
   | otherwise = do
-      modules <- splicedModules (lockComponentSources component) (Map.unions (map snd candidates))
+      modules <- splicedModules (scanSources (lockComponentScan component)) (Map.unions (map snd candidates))
       pure [name | (name, provided) <- candidates, any (`Map.member` provided) (Set.toList modules)]
   where
     info = lockComponentBuildInfo component
@@ -485,7 +493,7 @@ foundSpliceDepends libraries links owner component
     changesSource option = any (`isPrefixOf` option) ["-F", "-pgm", "-fplugin", "-optF", "-optP", "-X", "@"]
     candidates =
       [ (name, provided)
-      | name <- nub (sort [prettyShow name | Dependency name _ _ <- targetBuildDepends info])
+      | name <- sortNub [prettyShow name | Dependency name _ _ <- targetBuildDepends info]
       , name /= owner || lockComponentKind component /= LibraryKind
       , Just provided <- [Map.lookup name libraries]
       ]
@@ -495,17 +503,3 @@ optionalStringArray name values =
   if null values
     then []
     else [(name, Json.stringArray values)]
-
-localComponentPlan :: ResolvedPlan -> String -> String -> Either String LocalComponentUnit
-localComponentPlan plan packageName componentName =
-  case
-      [ unit
-      | unit <- resolvedLocalComponents plan
-      , prettyShow (localUnitPackageName unit) == packageName
-      , localUnitComponent unit == componentName
-      ]
-    of
-      [unit] -> Right unit
-      [] -> Left ("no solved unit for `" ++ packageName ++ ":" ++ componentName ++ "`; run `repent`")
-      _ -> Left ("the lock has multiple units for `" ++ packageName ++ ":" ++ componentName ++ "`")
-

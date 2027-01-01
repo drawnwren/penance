@@ -7,10 +7,6 @@
       "milestone": "M0",
       "title": "Content-addressed toy cutoff on an ssh-ng remote builder",
       "status": "failing",
-      "comparison": "ca-cutoff-toy-remote",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The dynamic-probes suite proves the P5 local content-addressed hi/o cutoff toy, but this environment has no readable /etc/nix/machines entry and no verifiable ssh-ng remote builder for the P6 remote execution check.",
       "notes": "Enable a genuine ssh-ng builder, then run the same CA toy body-edit, declaration-edit, and no-op build-count assertions through that remote store."
     },
@@ -19,11 +15,7 @@
       "milestone": "M1",
       "title": "Backpack unit ID and substitution lock fixture",
       "status": "proof",
-      "comparison": "backpack-unit-id-substitution-lock",
       "penanceAttr": "repentBench",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "repent recomputes the unit ID of each instantiation from its hole substitution, compares it with Cabal's plan, and checks the committed locks of two Backpack fixtures byte for byte."
     },
     {
@@ -31,10 +23,6 @@
       "milestone": "M1",
       "title": "Per-target flag divergence lock fixture",
       "status": "failing",
-      "comparison": "target-flag-divergence-lock",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The lock suite does not yet prove that package flags can diverge by target and still produce deterministic lock-local metadata.",
       "notes": "Add a multi-target fixture with different flag selections and assert the generated lock graph."
     },
@@ -43,10 +31,6 @@
       "milestone": "M1",
       "title": "Cross-machine lock determinism",
       "status": "failing",
-      "comparison": "lock-cross-machine-determinism",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The lock suite only checks the committed benchmark lock on one machine; it does not yet prove byte-identical emission across machines and operating systems.",
       "notes": "Add a multi-run lock fixture that records the compiler, OS, and normalized lock bytes for each runner."
     },
@@ -55,11 +39,7 @@
       "milestone": "M2",
       "title": "Wasm lowerer golden output",
       "status": "proof",
-      "comparison": "wasm-nix-lowerer-golden-equality",
       "penanceAttr": "penanceLowererWasmProvenance",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Compares the output of the committed Wasm lowerer with golden files for several fixtures. A stale lock is the negative twin."
     },
     {
@@ -67,10 +47,6 @@
       "milestone": "M2",
       "title": "Development shell HLS projection",
       "status": "failing",
-      "comparison": "dev-shell-zero-external-builds",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The dev shell now proves cabal build all avoids rebuilding external packages for the benchmark fixture, but the suite still lacks the HLS and multi-repl projection for Backpack-heavy development shells.",
       "notes": "Add a projection smoke test that exposes indefinite and instantiated Backpack units to HLS or multi-repl without rebuilding external packages."
     },
@@ -79,10 +55,6 @@
       "milestone": "M3",
       "title": "Cache realisation and anchor fallback",
       "status": "failing",
-      "comparison": "cache-realisation-anchor-fallback",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The cache lane does not yet prove realisation round-trips through the binary cache or the fallback anchor path when content-addressed output support is unavailable.",
       "notes": "Add cache upload/download checks and a fallback derivation path check."
     },
@@ -91,11 +63,7 @@
       "milestone": "M4",
       "title": "Dynamic derivation emission convergence",
       "status": "proof",
-      "comparison": "dynamic-derivation-emission-convergence",
       "penanceAttr": "penanceDyndrvEmissionProof",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Runs ghc -M, emits the module derivation graph twice, compares the root derivations, bounds planner time, and compares the module-built program with the component-built one. haskell.nix emits no per-module derivations, so there is no counterpart to time."
     },
     {
@@ -103,11 +71,8 @@
       "milestone": "M4",
       "title": "Thirty-module incremental cutoff",
       "status": "comparison",
-      "comparison": "module-cutoff-thirty-modules",
       "penanceAttr": "penanceModuleCutoff30Dyndrv",
       "haskellNixAttr": "haskellNixModuleCutoff30Exe",
-      "required": true,
-      "failure": null,
       "notes": "The thirty-module fixture built by penanceProject with mode = \"module\" and by haskell.nix, both at -O0. Exact rebuild sets for edits are enforced by rebuild-scenarios rows."
     },
     {
@@ -115,35 +80,16 @@
       "milestone": "M4",
       "title": "hs-boot cycle and Template Haskell build",
       "status": "comparison",
-      "comparison": "hs-boot-th-build",
       "penanceAttr": "penanceHsBootThDyndrv",
       "haskellNixAttr": "haskellNixHsBootThExe",
-      "required": true,
-      "failure": null,
-      "notes": "The fixture with a SOURCE-import cycle and a Template Haskell splice, built by penanceProject with mode = \"module\" and by haskell.nix, both at -O0. M4-hs-boot-th-proof checks the classification."
-    },
-    {
-      "id": "M4-hs-boot-th-proof",
-      "milestone": "M4",
-      "title": "hs-boot ordering and Template Haskell classification",
-      "status": "proof",
-      "comparison": "hs-boot-th-classification",
-      "penanceAttr": "penanceHsBootThClassificationProof",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
-      "notes": "Asserts that the hs-boot node precedes the cycle, that the splice module needs full object code, and that its sibling and dependency need interfaces only."
+      "notes": "The fixture with a SOURCE-import cycle and a Template Haskell splice, built by penanceProject with mode = \"module\" and by haskell.nix, both at -O0. The unit tests check which modules need full object code."
     },
     {
       "id": "M4-granularity-equivalence",
       "milestone": "M4",
       "title": "Component and module builds agree",
       "status": "proof",
-      "comparison": "granularity-equivalence",
       "penanceAttr": "penanceGranularityEquivalence",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Builds the benchmark program in component and module mode from one lock and compares their output."
     },
     {
@@ -151,11 +97,7 @@
       "milestone": "M4",
       "title": "Module builds with dependencies",
       "status": "proof",
-      "comparison": "module-dependencies",
       "penanceAttr": "penanceModuleDependencies",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Module mode on a nested package that uses a Hackage package, another local package, a sublibrary, splices, and differing compiler settings. A body edit in the local dependency reaches only the module that runs it."
     },
     {
@@ -163,23 +105,39 @@
       "milestone": "M4",
       "title": "Generated modules and file inputs in module mode",
       "status": "proof",
-      "comparison": "generated-modules",
       "penanceAttr": "penanceGeneratedModulesDyndrv",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Modules made by alex, happy, hsc2hs, c2hs and Cabal, headers, and splices that read package files. A parser edit reaches only the parser and its importers."
+    },
+    {
+      "id": "M4-same-as-cabal",
+      "milestone": "M4",
+      "title": "Module mode agrees with Cabal",
+      "status": "proof",
+      "penanceAttr": "penanceSameAsCabalModule",
+      "notes": "Builds the programs of nearly all fixtures with Cabal and in module mode, and compares what they print. The check `same-as-cabal` does this for component mode."
+    },
+    {
+      "id": "M4-custom-setup",
+      "milestone": "M4",
+      "title": "Setup scripts in module mode",
+      "status": "proof",
+      "penanceAttr": "penanceCustomSetupDyndrv",
+      "notes": "A package with a custom Setup.hs, built in module mode."
+    },
+    {
+      "id": "M4-ghc-9.14",
+      "milestone": "M4",
+      "title": "Module mode with GHC 9.14",
+      "status": "proof",
+      "penanceAttr": "penanceGhc914Dyndrv",
+      "notes": "Backpack libraries, dependencies, generated modules and setup scripts, built in module mode with GHC 9.14."
     },
     {
       "id": "M5-backpack-rebuild-matrix",
       "milestone": "M5",
       "title": "Backpack body, type, and signature rebuild matrix",
       "status": "proof",
-      "comparison": "backpack-rebuild-matrix",
       "penanceAttr": "penanceBackpackRebuildMatrix",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "Edits an implementation body, an implementation interface, and a signature, and asserts which content-addressed outputs change: indefinite unit, implementations, both instantiations, and compiled programs."
     },
     {
@@ -187,22 +145,22 @@
       "milestone": "M5",
       "title": "Backpack development projection",
       "status": "proof",
-      "comparison": "backpack-dev-projection",
       "penanceAttr": "penanceBackpackProjection",
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": null,
       "notes": "`repent projection` on two Backpack fixtures. Cabal builds and runs the result, multi-repl loads all of it, and HLS checks every source file of the project."
+    },
+    {
+      "id": "M5-backpack-modules",
+      "milestone": "M5",
+      "title": "Programs that use Backpack in module mode",
+      "status": "proof",
+      "penanceAttr": "penanceBackpackModules",
+      "notes": "Module mode for programs whose libraries use Backpack; the libraries stay whole."
     },
     {
       "id": "M6-cross-cuda-hil",
       "milestone": "M6",
       "title": "CUDA and hardware-in-loop cross smoke",
       "status": "failing",
-      "comparison": "cross-cuda-hil-smoke",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "There is no benchmark row for the CUDA or hardware-in-loop smoke path described by the cross-compilation milestone.",
       "notes": "Add a small Accelerate or CUDA fixture and a gated hardware-in-loop runner that reports unavailable hardware as a failing capability row."
     },
@@ -211,11 +169,7 @@
       "milestone": "M7",
       "title": "MSC verify rejects corrupt bundles",
       "status": "failing",
-      "comparison": "msc-verify-corrupt-bundle",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": "The multi-system closure suite does not yet prove that msc verify rejects a corrupted NAR, manifest, or signature.",
+      "failure": "Penance has no multi-system closure bundle yet, and so nothing that verifies one.",
       "notes": "Add a negative verification fixture that mutates one artifact at a time."
     },
     {
@@ -223,11 +177,7 @@
       "milestone": "M7",
       "title": "MSC installs in a NixOS VM without experimental features",
       "status": "failing",
-      "comparison": "msc-vm-install",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": "The multi-system closure suite does not yet boot a NixOS VM and install the bundle with experimental features disabled.",
+      "failure": "Penance has no multi-system closure bundle yet, and no test installs one in a NixOS VM.",
       "notes": "Add a VM test that installs, verifies, and executes the bundled service closure."
     },
     {
@@ -235,11 +185,7 @@
       "milestone": "M7",
       "title": "Warp VM deploy, swap, reconcile, and reboot",
       "status": "failing",
-      "comparison": "warp-vm-deploy-reconcile",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": "The warp suite writes a local manifest but does not yet prove Tier 0 deploy, Tier 1 service swap, reconcile, and reboot behavior in a VM.",
+      "failure": "Penance has no deploy tool yet, and no test deploys, swaps a service, reconciles and reboots in a VM.",
       "notes": "Add a VM runner that records deploy timing, activation state, and post-reboot service identity."
     },
     {
@@ -247,11 +193,7 @@
       "milestone": "M7",
       "title": "Warp production image guard",
       "status": "failing",
-      "comparison": "warp-production-image-guard",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
-      "failure": "The warp suite does not yet prove that production images refuse unsafe swap or tainted service operations.",
+      "failure": "Penance has no deploy tool yet, and so nothing that refuses an unsafe swap on a production image.",
       "notes": "Add negative tests for production guard rails and record the rejected operations."
     },
     {
@@ -259,10 +201,6 @@
       "milestone": "C9",
       "title": "Operational kill-switch matrix",
       "status": "failing",
-      "comparison": "kill-switch-matrix",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "penanceGranularityEquivalence compares the granularity switch on one lock, but nothing covers the addressing and cache-anchor switches.",
       "notes": "Keep this row failing until one matrix runner covers the remaining operational switches."
     },
@@ -271,10 +209,6 @@
       "milestone": "C9",
       "title": "Nix version canary",
       "status": "failing",
-      "comparison": "nix-version-canary",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The benchmark suite does not yet run a canary across supported Nix versions and feature-flag combinations.",
       "notes": "Add a version matrix that validates the configured Nix binary before expensive suites run."
     },
@@ -283,10 +217,6 @@
       "milestone": "C9",
       "title": "Clean-store cold-builder benchmark lane",
       "status": "failing",
-      "comparison": "clean-store-cold-builder-benchmark",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The benchmark suite does not yet run cold-path timings on a clean store or dedicated builder.",
       "notes": "Add a CI-only lane that measures uncached evaluation, build, and closure realization behavior."
     },
@@ -295,10 +225,6 @@
       "milestone": "PERF",
       "title": "No-op nix build timing and rebuild count",
       "status": "failing",
-      "comparison": "noop-rebuild-timing-count",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The rebuild-scenarios suite enforces a zero-rebuild bound for the lock-built penanceBenchViaLock executable, but no-op coverage does not yet include the haskell.nix side or the rest of the benchmark targets.",
       "notes": "Extend the rebuild-scenarios harness coverage beyond penanceBenchViaLock before this gap row is removed or converted."
     },
@@ -307,10 +233,6 @@
       "milestone": "PERF",
       "title": "Benchmark threshold gates",
       "status": "failing",
-      "comparison": "benchmark-threshold-gates",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The total benchmark records timings but does not yet enforce configured pass/fail budgets for eval, build, rebuild, and closure-size regressions.",
       "notes": "Add thresholds to the total runner summary and fail when a required budget is exceeded."
     },
@@ -319,10 +241,6 @@
       "milestone": "CORPUS",
       "title": "Multi-package Hackage and Stackage corpus sweep",
       "status": "failing",
-      "comparison": "hackage-stackage-corpus-sweep",
-      "penanceAttr": null,
-      "haskellNixAttr": null,
-      "required": true,
       "failure": "The total benchmark validates one Hackage package and one Stackage package by default, but does not yet sweep a representative multi-package corpus.",
       "notes": "Add a curated corpus list with small, medium, Backpack, TH, test-suite, benchmark, and transitive-dependency cases."
     }

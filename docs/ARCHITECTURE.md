@@ -9,7 +9,7 @@ keep, and what is still missing. For using Penance, see
 1. **Commit time.** `repent` runs Cabal's solver and writes `penance.lock`, plus
    one hash-pinned Nix expression per Hackage package.
 2. **Evaluation.** `nix/planner.wasm` reads the lock and the project's source files
-   and returns a lowered project. `nix/lib.nix` turns that into derivations.
+   and returns a lowered project. The builders in `nix/` turn that into derivations.
    Nothing is built, and nothing is solved.
 3. **Build.** Each local library or program is a content-addressed derivation. In
    module mode, programs are split into one derivation per module.
@@ -18,7 +18,7 @@ keep, and what is still missing. For using Penance, see
 flowchart LR
   project["cabal.project + .cabal files"] --> repent --> lock["penance.lock"]
   lock --> wasm["planner.wasm"]
-  project --> wasm --> nix["nix/lib.nix"]
+  project --> wasm --> nix["nix/project.nix"]
   nix --> component["component builder"] --> outputs["packages, checks, devShells"]
   nix --> module["module builder"] --> outputs
 ```
@@ -109,7 +109,7 @@ The canonicalizer reads the whole interface with the GHC library. It replaces th
 source hash with GHC's ABI hash, and derives the interface hash from that and the
 paths of the interfaces it depends on. API changes therefore still reach every
 dependent. GHC reads only the interfaces of its own version, so the project's
-compiler builds the canonicalizer (`ifaceCanonicalizerFor` in `nix/lib.nix`). That
+compiler builds the canonicalizer (`ifaceCanonicalizerFor` in `nix/compiler.nix`). That
 takes a few seconds, once per compiler.
 
 ### Template Haskell
@@ -122,15 +122,23 @@ gets the code of every library. A wrong guess cannot give a stale result, becaus
 GHC fails to load code it was not given.
 
 On Linux, a library has a dynamic version, which means a second copy of every
-object, only if `dynamicPackages` in `nix/lib.nix` selects it: the libraries that
+object, only if `dynamicPackages` in `nix/libraries.nix` selects it: the libraries that
 splices may run, what those use, and all that a component compiled with
 `-dynamic-too` imports. On macOS every library has one, because programs link
 shared libraries. Components without a dynamic version run their own modules from
-bytecode in splices.
+bytecode in splices. Their interfaces also keep the Core of every binding
+(`-fwrite-if-simplified-core`): with `incrementalFrom`, GHC makes the bytecode of a
+reused module from it, since an earlier build has objects but no bytecode. The
+canonicalizer removes the Core, so dependents never see it.
 
 A shared library has to name the local libraries it uses, or GHC cannot load it for
 a splice. Linking them would make it depend on their code, so `iface` holds a
 stand-in with the same name: an empty library on Linux, a `.tbd` text stub on macOS.
+
+GHC loads its plugins like the code of a splice, so a component that uses one counts as
+a component with splices. GHC also loads plugins again when it links or runs `ghc -M`,
+where they do nothing, and would then need objects made for a shared library. Penance
+turns them off there with `-fclear-plugins`.
 
 ### Programs
 
@@ -138,6 +146,10 @@ A program's modules compile in one derivation and link in another, so a body edi
 a library only relinks it. A program whose only module is `Main` does both in one.
 That saves the cache lookups of a second derivation, but compiles `Main` again after
 such an edit.
+
+On Linux, programs and shared libraries are linked with mold, which takes about two
+thirds of the time of GHC's default. `-optl-fuse-ld=` in `ghc-options` chooses another
+linker. Cross compilers keep their own.
 
 ### Hackage packages and setup scripts
 
@@ -197,12 +209,19 @@ the project that they can. See [Backpack](BACKPACK.md#hls-and-multi-repl).
 
 | Concern | Files |
 |---|---|
-| Project API, lock lowering, programs, shells | `nix/lib.nix` |
-| Local libraries and Backpack units | `nix/component-builder.nix` |
+| The public functions, and how the files below fit together | `nix/lib.nix` |
+| `penanceProject`, shared package sets, shells | `nix/project.nix`, `nix/package-set.nix`, `nix/shells.nix` |
+| Compilers and the tools built with them | `nix/compiler.nix` |
+| Hackage packages | `nix/hackage.nix` |
+| Which files and libraries a component sees | `nix/sources.nix`, `nix/libraries.nix` |
+| How the fields of a component reach GHC and other tools | `nix/component.nix`, `nix/tools/component.sh` |
+| Local libraries and Backpack units | `nix/library-builder.nix` |
+| Programs, tests, benchmarks, foreign libraries | `nix/program-builder.nix` |
+| Generated modules, setup scripts | `nix/preprocess.nix`, `nix/setup.nix` |
 | Module mode | `nix/module-builder.nix`, `Penance/ModulePlan.hs`, `Penance/GhcMakefile.hs`, `Penance/Dyndrv.hs` |
 | Wasm call | `nix/shim.nix`, `WasmBuiltinMain.hs` |
 | Project lowering, `.cabal` files | `Penance/ProjectLowerer.hs`, `Penance/Component.hs` |
-| Splice detection | `Penance/Splices.hs` |
+| What runs at compile time: splices, plugins | `Penance/CompileTime.hs`, `Penance/Splices.hs` |
 | Backpack links and HLS projection | `Penance/Backpack.hs`, `Penance/Projection.hs` |
 | `hie.yaml` | `Penance/Hie.hs` |
 | Lock writer | `planner-bin/app/repent/Main.hs`, `Penance/Repent/Lock.hs` |
@@ -219,11 +238,11 @@ Haskell files are below `planner-bin/src/` unless a path is given.
 | Module mode per component | A project cannot try it on one program | One lock builds a program in each mode side by side |
 | `iface`/`out` split for Hackage packages | A changed Hackage package rebuilds everything that uses it | A body-only patch to one cuts off local compiles |
 | Locks for several platforms | A project whose dependencies or modules differ by platform needs a lock for each (`lockFile`) | One lock holds units and flags per target |
-| Dynamic-derivation probes in CI | A Nix upgrade can silently break module mode | The probes run in CI, and on a remote builder |
+| Dynamic derivations on a remote builder | Module mode may fail where builds run on other machines | The probes run in CI on a remote builder |
 | Fleet tools | See below | A NixOS VM installs, deploys and swaps with stock Nix |
 
-Rows with status `failing` in `tests/architecture/functionality-gap-matrix.json` give
-the same work in more detail. Their IDs start with a milestone:
+Rows with status `failing` in `tests/architecture/functionality-gap-matrix.json` are the
+parts of this work that have no test yet. IDs in the matrices start with a milestone:
 
 | Prefix | Subject | Prefix | Subject |
 |---|---|---|---|
@@ -235,7 +254,7 @@ the same work in more detail. Their IDs start with a milestone:
 
 ### Fleet tools
 
-Two tools for embedded NixOS hosts are planned, and exist only as small proofs:
+Two tools for embedded NixOS hosts are planned. Neither exists yet:
 
 - `msc` puts the system closures of all hosts in one binary cache with a manifest.
 - `warp` deploys to one device: a copy of the changed closure, or a swap of a single

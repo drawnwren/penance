@@ -1,10 +1,11 @@
 -- | The modules Cabal itself writes for a package.
 module Penance.Autogen
-  ( cabalModule
+  ( cabalModules
   , dataDirMarker
   )
 where
 
+import Data.Either (partitionEithers)
 import Data.List (intercalate)
 import Distribution.Package (packageName, packageVersion)
 import Distribution.PackageDescription (PackageDescription (..))
@@ -15,6 +16,12 @@ import Distribution.Version (versionNumbers)
 -- | Stands for the directory with the package's `data-files`.
 dataDirMarker :: String
 dataDirMarker = "@PENANCE_DATA_DIR@"
+
+-- | Out of the modules without a source: those that Cabal writes, with their
+-- text, and those that are missing.
+cabalModules :: PackageDescription -> [String] -> ([(String, String)], [String])
+cabalModules description names =
+  partitionEithers [maybe (Right name) (Left . (,) name) (cabalModule description name) | name <- names]
 
 -- | The text of `Paths_pkg` or `PackageInfo_pkg`, if that is what the name is.
 cabalModule :: PackageDescription -> String -> Maybe String

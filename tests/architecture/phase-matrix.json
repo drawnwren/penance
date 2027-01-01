@@ -1,29 +1,14 @@
 {
   "schema": "penance/architecture-phase-matrix/1",
-  "description": "Architecture milestone benchmark matrix. Comparison rows are equivalent real builds on both sides. Failing rows are required comparisons that are not implemented yet.",
+  "description": "Equal targets that Penance and haskell.nix both build.",
   "phases": [
-    {
-      "id": "M0-primitives",
-      "milestone": "M0",
-      "title": "Dynamic derivation primitive probes",
-      "status": "comparison",
-      "comparison": "dynamic-derivation-primitives",
-      "penanceAttr": "penancePrimitiveProbes",
-      "haskellNixAttr": "haskellNixPrimitiveProbes",
-      "required": true,
-      "failure": null,
-      "notes": "Runs committed Nix primitive probes, including feature flags, builtins.outputOf availability, and nix derivation show/add round-trips for penance and haskell.nix benchmark derivations."
-    },
     {
       "id": "M1-lock",
       "milestone": "M1",
       "title": "Commit-time lock generation",
       "status": "comparison",
-      "comparison": "repent-vs-haskell-nix-plan",
       "penanceAttr": "repentBenchPlan",
       "haskellNixAttr": "haskellNixBenchPlan",
-      "required": true,
-      "failure": null,
       "notes": "Measures one repent solver run that byte-checks and writes the committed benchmark lock against one real haskell.nix generated plan output. The broader deterministic, stale-lock, Hackage sdist, and ghc-boot proof remains enforced by checks.repent-lock-proof."
     },
     {
@@ -31,11 +16,8 @@
       "milestone": "M2",
       "title": "Static unit path on simple library fixture",
       "status": "comparison",
-      "comparison": "penance-real-build-vs-haskell-nix-real-build",
       "penanceAttr": "penanceSimpleLibViaLock",
       "haskellNixAttr": "haskellNixSimpleLib",
-      "required": true,
-      "failure": null,
       "notes": "The penance target is the lock-built simple-lib component from penanceProject: Nix reads penance.lock, builds a content-addressed library with a canonicalized real interface output plus real objects/archive, and compares it with the haskell.nix simple library build."
     },
     {
@@ -43,11 +25,8 @@
       "milestone": "M2",
       "title": "Static unit path on module-heavy benchmark",
       "status": "comparison",
-      "comparison": "penance-real-build-vs-haskell-nix-real-build",
       "penanceAttr": "penanceBenchViaLock",
       "haskellNixAttr": "haskellNixBenchExe",
-      "required": true,
-      "failure": null,
       "notes": "The penance target is the lock-built benchmark executable from penanceProject: Nix reads penance.lock, compiles the executable against dbIface, links it against dbFull, and smoke-tests the generated output, compared with the haskell.nix executable build."
     },
     {
@@ -55,11 +34,8 @@
       "milestone": "M4",
       "title": "Module-granular path on Template Haskell benchmark",
       "status": "comparison",
-      "comparison": "penance-module-build-vs-haskell-nix-real-build",
       "penanceAttr": "penanceBenchDyndrv",
       "haskellNixAttr": "haskellNixBenchExe",
-      "required": true,
-      "failure": null,
       "notes": "The program built by penanceProject with mode = \"module\": a recursive-Nix planner emits one content-addressed derivation per module and an assemble derivation. haskell.nix builds the same program. Both use -O0. Exact rebuild cutoffs are tracked by the M4 rebuild-scenarios rows."
     },
     {
@@ -67,11 +43,8 @@
       "milestone": "M5",
       "title": "First-class Backpack instantiation graph",
       "status": "comparison",
-      "comparison": "penance-backpack-build-vs-haskell-nix-backpack-build",
       "penanceAttr": "penanceBackpackReal",
       "haskellNixAttr": "haskellNixBackpackExe",
-      "required": true,
-      "failure": null,
       "notes": "penanceProject and haskell.nix each build list-user: one indefinite library, one implementation library, and the instantiation. Both use -O0. penanceBackpackInstances also builds the second instantiation and runs both programs."
     },
     {
@@ -79,36 +52,63 @@
       "milestone": "M6",
       "title": "Haskell aarch64-linux target build",
       "status": "comparison",
-      "comparison": "penance-haskell-cross-vs-haskell-nix-project-cross",
       "penanceAttr": "penanceHaskellAarch64LinuxReal",
       "haskellNixAttr": "haskellNixProjectCrossAarch64",
-      "required": true,
-      "failure": null,
       "notes": "penanceProject with compilerPackages set to the cross GHC, against haskell.nix projectCross with the same cross GHC and -fllvm. Both outputs are checked as aarch64 ELF executables."
     },
     {
-      "id": "M7-msc",
-      "milestone": "M7",
-      "title": "Multi-System Closure bundle",
+      "id": "HN-hackage-package-set",
+      "milestone": "HN",
+      "title": "Hackage package-set builds",
       "status": "comparison",
-      "comparison": "penance-msc-vs-haskell-nix-system-closure",
-      "penanceAttr": "penanceMscBundle",
-      "haskellNixAttr": "haskellNixMscBundle",
-      "required": true,
-      "failure": null,
-      "notes": "Creates closureInfo-backed bundle artifacts and manifests for the penance and haskell.nix benchmark executable closures."
+      "penanceAttr": "penanceHackageStateVar",
+      "haskellNixAttr": "haskellNixHackageStateVar",
+      "notes": "Each side builds the StateVar-1.2.2 library from its Hackage sdist without documentation: Penance from the committed lock, haskell.nix through hackage-package."
     },
     {
-      "id": "M7-warp",
-      "milestone": "M7",
-      "title": "Device deploy and hot-swap loop",
+      "id": "HN-stackage-snapshot",
+      "milestone": "HN",
+      "title": "Stackage snapshot package-set builds",
       "status": "comparison",
-      "comparison": "penance-warp-vs-haskell-nix-deploy-baseline",
-      "penanceAttr": "penanceWarpLoop",
-      "haskellNixAttr": "haskellNixWarpBaseline",
-      "required": true,
-      "failure": null,
-      "notes": "Writes each benchmark executable closure manifest into a device-cache directory and atomically exposes the managed service executable through a run-directory hot-swap symlink."
+      "penanceAttr": "penanceStackageStateVar",
+      "haskellNixAttr": "haskellNixStackageStateVar",
+      "notes": "Each side builds the StateVar library at the version the pinned Stackage snapshot names, without documentation. Evaluation fails if the locked Penance version differs from the snapshot."
+    },
+    {
+      "id": "HN-shell-for",
+      "milestone": "HN",
+      "title": "shellFor development environment",
+      "status": "comparison",
+      "penanceAttr": "penanceBenchShell",
+      "haskellNixAttr": "haskellNixBenchShell",
+      "notes": "Each side runs cabal build all for the benchmark project inside its own development shell, with no package repositories configured, and fails if Cabal builds an external package."
+    },
+    {
+      "id": "HN-project-variants-overrides",
+      "milestone": "HN",
+      "title": "Project variants, modules, and overrides",
+      "status": "comparison",
+      "penanceAttr": "penanceProjectVariants",
+      "haskellNixAttr": "haskellNixProjectVariants",
+      "notes": "Each side builds the benchmark program at its -O0 baseline and as a ghcOptions -O1 variant."
+    },
+    {
+      "id": "HN-tests-benches-checks",
+      "milestone": "HN",
+      "title": "Tests, benchmarks, and checks collection",
+      "status": "comparison",
+      "penanceAttr": "penanceBenchChecks",
+      "haskellNixAttr": "haskellNixBenchChecks",
+      "notes": "Builds and runs the fixture test suite and benchmark on the penance raw-GHC path and on haskell.nix components.tests / components.benchmarks outputs."
+    },
+    {
+      "id": "HN-materialization-cache",
+      "milestone": "HN",
+      "title": "Plan materialization and cache workflow",
+      "status": "comparison",
+      "penanceAttr": "penanceLockCacheManifest",
+      "haskellNixAttr": "haskellNixMaterializedManifest",
+      "notes": "Each side evaluates from a committed plan (penance.lock or haskell.nix materialized files) to the program derivation and records the plan hash and derivation path. Neither side solves or builds the program."
     }
   ]
 }

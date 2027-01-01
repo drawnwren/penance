@@ -1,14 +1,10 @@
 module Penance.Blake3
-  ( Blake3Digest
-  , hash
-  , hashHex
-  , parseBlake3Digest
-  , renderBlake3Digest
+  ( hashHex
   )
 where
 
 import Data.Bits (rotateR, shiftL, shiftR, xor, (.|.))
-import Data.Char (isHexDigit)
+import qualified Data.ByteString as BS
 import Data.Word (Word32, Word64, Word8)
 import Numeric (showHex)
 import Penance.List (chunksOf)
@@ -28,22 +24,8 @@ data State16 = State16
   !Word32 !Word32 !Word32 !Word32
   !Word32 !Word32 !Word32 !Word32
 
-newtype Blake3Digest = Blake3Digest String
-  deriving (Eq, Ord, Show)
-
-hash :: String -> Blake3Digest
-hash = Blake3Digest . concatMap hexByte . rootBytes . hashOutput . encodeUtf8
-
 hashHex :: String -> String
-hashHex = renderBlake3Digest . hash
-
-renderBlake3Digest :: Blake3Digest -> String
-renderBlake3Digest (Blake3Digest digest) = digest
-
-parseBlake3Digest :: String -> Either String Blake3Digest
-parseBlake3Digest digest
-  | length digest == 64 && all isHexDigit digest = Right (Blake3Digest digest)
-  | otherwise = Left "BLAKE3 digest must contain exactly 64 hexadecimal digits"
+hashHex = concatMap hexByte . rootBytes . hashOutput . BS.unpack . encodeUtf8
 
 hashOutput :: [Word8] -> Output
 hashOutput bytes = reduce (zipWith chunkOutput [0 ..] chunks)

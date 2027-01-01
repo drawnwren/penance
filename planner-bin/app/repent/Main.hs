@@ -4,15 +4,14 @@ import Control.Concurrent.Async (mapConcurrently_)
 import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
 import Control.Exception (IOException, bracket_, handle, onException)
 import Control.Monad (filterM, forM_, unless, when)
-import Data.Char (isSpace)
 import qualified Data.ByteString as BS
-import Data.List (dropWhileEnd, isPrefixOf)
-import Data.Maybe (fromMaybe)
+import Data.List (isPrefixOf)
+import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Set as Set
 import Distribution.Pretty (prettyShow)
 import GHC.Conc (getNumProcessors)
 import Penance.BoundRelaxation (renderAllowNewer)
-import Penance.CabalProject (qualifyConstraintForAllScopes)
+import Penance.CabalProject (CabalProject (..), qualifyConstraintForAllScopes)
 import Penance.CabalPlan
   ( CabalPlanRequest (..)
   , ExternalSource (..)
@@ -25,6 +24,7 @@ import qualified Penance.CabalPlan as CabalPlan
 import Penance.Error (renderPenanceError)
 import Penance.Hie (hieDirectory, hieFiles, hieMarker)
 import qualified Penance.Json as Json
+import Penance.List (trim)
 import Penance.ProjectLowerer (loadProject, lowerProject)
 import Penance.Projection (Projection (..), marker, projectionDirectory, projectionFiles)
 import Penance.Repent.Lock (externalUnitExpressionName, lockJson)
@@ -42,12 +42,7 @@ import Penance.Repent.PackageSet
   , validatePackageSetPlan
   )
 import Penance.Repent.Patched (PatchedPackages, noPatchedPackages, patchedCabalFile, readPatchedPackages)
-import Penance.Repent.Project
-  ( readProjectAllowNewer
-  , readProjectConstraints
-  , readProjectIndexState
-  , readProjectPackages
-  )
+import Penance.Repent.Project (readProject, readProjectPackages)
 import Penance.Repent.Relaxation (resolveRelaxations)
 import Penance.Types
   ( CompilerId (..)
@@ -78,8 +73,26 @@ import System.IO (hPutStrLn, stderr)
 import System.Process (readProcessWithExitCode)
 import Text.Read (readMaybe)
 
+-- | What the solve has to do with a package set, which several projects share.
+data Sharing
+  = NoPackageSet
+  | -- | Only versions from this one.
+    Within PackageSet
+  | -- | Writes one to a file, with what was in it before. The last field is a
+    -- Stackage resolver to name in a new one.
+    Extending FilePath (Maybe PackageSet) (Maybe String)
+  deriving (Eq, Show)
+
+-- | The package set that limits the solve.
+limiting :: Sharing -> Maybe PackageSet
+limiting NoPackageSet = Nothing
+limiting (Within packageSet) = Just packageSet
+limiting (Extending _ packageSet _) = packageSet
+
 data Options = Options
   { optProject :: FilePath
+  , -- | The `cabal.project` in that directory.
+    optSettings :: CabalProject
   , optCompiler :: CompilerId
   , optGhcPkg :: FilePath
   , optCabal :: FilePath
@@ -89,10 +102,7 @@ data Options = Options
   , optOut :: Maybe FilePath
   , optCheck :: Maybe FilePath
   , optHackageNixDir :: Maybe FilePath
-  , optPackageSet :: Maybe PackageSet
-  , optPackageSetBase :: Maybe PackageSet
-  , optPackageSetOut :: Maybe FilePath
-  , optStackage :: Maybe String
+  , optSharing :: Sharing
   , optJobs :: Int
   , optRefreshHackageNix :: Bool
   , optHie :: Bool
@@ -112,13 +122,20 @@ data OptionState = OptionState
   , stateOut :: Maybe FilePath
   , stateCheck :: Maybe FilePath
   , stateHackageNixDir :: Maybe FilePath
-  , statePackageSet :: Maybe FilePath
-  , statePackageSetOut :: Maybe FilePath
+  , statePackageSet :: PackageSetFile
   , stateStackage :: Maybe String
   , stateJobs :: Int
   , stateRefreshHackageNix :: Bool
   , stateHie :: Bool
   }
+  deriving (Eq, Show)
+
+data PackageSetFile
+  = NoFile
+  | ReadFrom FilePath
+  | WriteTo FilePath
+  | -- | The environment asks for both.
+    Contradicting
   deriving (Eq, Show)
 
 main :: IO ()
@@ -127,7 +144,10 @@ main =
     args <- getArgs
     case args of
       "projection" : rest -> runProjection rest
-      _ -> run
+      _ -> parseOptions args >>= run
+
+warn :: String -> IO ()
+warn message = hPutStrLn stderr ("repent: " ++ message)
 
 -- | Write a version of the project that HLS and multi-repl can load.
 runProjection :: [String] -> IO ()
@@ -150,21 +170,18 @@ runProjection args = do
     createDirectoryIfMissing True (takeDirectory (project </> path))
     writeUtf8File (project </> path) contents
   forM_ (projectionMissing projection) $ \name ->
-    hPutStrLn stderr ("repent: `" ++ name ++ "` is left out, because nothing fills its signatures")
+    warn ("`" ++ name ++ "` is left out, because nothing fills its signatures")
   putStrLn ("repent: wrote " ++ unwords (ownFiles ++ [projectionDirectory]))
   where
     writtenHere path = do
       exists <- doesFileExist path
       if exists then (\text -> any (`isPrefixOf` drop 1 (dropWhile (/= ' ') text)) [marker, hieMarker]) <$> readUtf8File path else pure True
 
-run :: IO ()
-run = do
-  opts <- parseOptions =<< getArgs
-  projectConstraints <- readProjectConstraints (optProject opts)
-  let constraintSet =
-        case optPackageSet opts of
-          Just packageSet -> Just packageSet
-          Nothing -> optPackageSetBase opts
+run :: Options -> IO ()
+run opts = do
+  let settings = optSettings opts
+  forM_ (projectNotApplied settings) $ \name ->
+    warn ("cabal.project sets " ++ name ++ ", which Penance does not apply; use the .cabal files, or `ghcOptions` of `penanceProject`")
   solved <-
     CabalPlan.resolvePlan
       CabalPlanRequest
@@ -174,40 +191,31 @@ run = do
         , planCabal = optCabal opts
         , planIndexState = optIndexState opts
         , planConstraints =
-            map qualifyConstraintForAllScopes projectConstraints
-              ++ maybe [] packageSetConstraints constraintSet
+            map qualifyConstraintForAllScopes (projectConstraints settings)
+              ++ maybe [] packageSetConstraints (limiting (optSharing opts))
         , planInput = optPlanJson opts
         , planPatched = optPatched opts
         }
       >>= either die pure
-  packages <- readProjectPackages (optCompiler opts) solved (optProject opts)
-  allowNewer <- readProjectAllowNewer (optProject opts)
+  packages <- readProjectPackages (optCompiler opts) solved (optProject opts) settings
+  let allowNewer = projectAllowNewer settings
   (plan, unusedAllowNewer) <-
     resolveRelaxations (readCabalFile opts) (optCompiler opts) allowNewer packages solved
   forM_ unusedAllowNewer $ \entry ->
-    hPutStrLn stderr $
-      "repent: allow-newer `" ++ renderAllowNewer entry ++ "` relaxes nothing in this solve; remove it from cabal.project"
-  case optPackageSet opts of
-    Just packageSet -> either die pure (validatePackageSetPlan packageSet plan)
-    Nothing -> pure ()
-  generatedPackageSet <-
-    case optPackageSetOut opts of
-      Just _ ->
-        either die (pure . Just) $
-          case optPackageSetBase opts of
-            Just packageSet -> extendPackageSetWithPlan packageSet plan
-            Nothing -> packageSetFromPlan (optCompiler opts) (optIndexState opts) (optStackage opts) plan
-      Nothing -> pure Nothing
-  let activePackageSet =
-        case optPackageSet opts of
-          Just packageSet -> Just packageSet
-          Nothing -> generatedPackageSet
+    warn ("allow-newer `" ++ renderAllowNewer entry ++ "` relaxes nothing in this solve; remove it from cabal.project")
+  packageSet <-
+    either die pure $
+      case optSharing opts of
+        NoPackageSet -> Right Nothing
+        Within shared -> Just shared <$ validatePackageSetPlan shared plan
+        Extending _ (Just shared) _ -> Just <$> extendPackageSetWithPlan shared plan
+        Extending _ Nothing stackage -> Just <$> packageSetFromPlan (optCompiler opts) (optIndexState opts) stackage plan
   lock <-
     either die pure (
       lockJson
         (optCompiler opts)
         (optIndexState opts)
-        (packageSetHash <$> activePackageSet)
+        (packageSetHash <$> packageSet)
         allowNewer
         packages
         plan
@@ -230,11 +238,11 @@ run = do
         opts
         directory
         (resolvedExternalUnits plan)
-        (optPackageSet opts == Nothing && optPackageSetOut opts == Nothing)
+        (optSharing opts == NoPackageSet)
     Nothing -> pure ()
-  case (optPackageSetOut opts, generatedPackageSet) of
-    (Just path, Just packageSet) -> do
-      writeUtf8File path (packageSetNix packageSet)
+  case (optSharing opts, packageSet) of
+    (Extending path _ _, Just written) -> do
+      writeUtf8File path (packageSetNix written)
       putStrLn ("repent: wrote " ++ path)
     _ -> pure ()
   case optOut opts of
@@ -249,7 +257,7 @@ run = do
 -- | Set up HLS. The lock is already written, so problems here are only reported.
 writeHie :: FilePath -> Json.Json -> IO ()
 writeHie project lock =
-  handle (\problem -> note ("could not write hie.yaml: " ++ show (problem :: IOException))) $ do
+  handle (\problem -> warn ("could not write hie.yaml: " ++ show (problem :: IOException))) $ do
     exists <- doesFileExist file
     first <- if exists then firstLine <$> readUtf8File file else pure ""
     root <- makeAbsolute project
@@ -258,11 +266,11 @@ writeHie project lock =
       _
         | exists && first == "# " ++ marker -> pure ()
         | exists && first /= "# " ++ hieMarker ->
-            note "kept hie.yaml, which repent did not write"
+            warn "kept hie.yaml, which repent did not write"
       Left reason -> do
         when exists (removeFile file)
         clean
-        note ("did not write hie.yaml, so HLS will run Cabal: " ++ reason)
+        warn ("did not write hie.yaml, so HLS will run Cabal: " ++ reason)
       Right files -> do
         clean
         -- `hie.yaml` last, so that it never names a file that is not there.
@@ -273,7 +281,7 @@ writeHie project lock =
   where
     file = project </> "hie.yaml"
     firstLine = takeWhile (/= '\n')
-    note message = hPutStrLn stderr ("repent: " ++ message)
+
     clean = do
       stale <- doesDirectoryExist (project </> hieDirectory)
       when stale (removeDirectoryRecursive (project </> hieDirectory))
@@ -337,8 +345,11 @@ parseOptions args = do
           , stateOut = envOut
           , stateCheck = Nothing
           , stateHackageNixDir = envHackageNixDir
-          , statePackageSet = envPackageSet
-          , statePackageSetOut = envPackageSetOut
+          , statePackageSet = case (envPackageSet, envPackageSetOut) of
+              (Nothing, Nothing) -> NoFile
+              (Just path, Nothing) -> ReadFrom path
+              (Nothing, Just path) -> WriteTo path
+              (Just _, Just _) -> Contradicting
           , stateStackage = envStackage
           , stateJobs = jobs
           , stateRefreshHackageNix = False
@@ -360,10 +371,8 @@ parseOptions args = do
         "--out" : value : rest -> go state {stateOut = Just value} rest
         "--check" : value : rest -> go state {stateCheck = Just value} rest
         "--hackage-nix-dir" : value : rest -> go state {stateHackageNixDir = Just value} rest
-        "--package-set" : value : rest ->
-          go state {statePackageSet = Just value, statePackageSetOut = Nothing} rest
-        "--package-set-out" : value : rest ->
-          go state {statePackageSet = Nothing, statePackageSetOut = Just value} rest
+        "--package-set" : value : rest -> go state {statePackageSet = ReadFrom value} rest
+        "--package-set-out" : value : rest -> go state {statePackageSet = WriteTo value} rest
         "--stackage" : value : rest -> go state {stateStackage = Just value} rest
         "--jobs" : value : rest -> do
           parsedJobs <- parseJobs value
@@ -375,65 +384,45 @@ parseOptions args = do
         flag : _ -> die ("unknown option: " ++ flag)
 
     requireOptions state = do
-      when (statePackageSet state /= Nothing && statePackageSetOut state /= Nothing) $
-        die "repent: --package-set and --package-set-out are mutually exclusive"
-      packageSet <- traverse (readPackageSet (stateNix state)) (statePackageSet state)
-      packageSetBase <-
-        case statePackageSetOut state of
-          Just path -> do
+      sharing <-
+        case statePackageSet state of
+          NoFile -> pure NoPackageSet
+          ReadFrom path -> Within <$> readPackageSet (stateNix state) path
+          WriteTo path -> do
             exists <- doesFileExist path
-            if exists then Just <$> readPackageSet (stateNix state) path else pure Nothing
-          Nothing -> pure Nothing
-      let constraintSet =
-            case packageSet of
-              Just value -> Just value
-              Nothing -> packageSetBase
+            existing <- if exists then Just <$> readPackageSet (stateNix state) path else pure Nothing
+            pure (Extending path existing (stateStackage state))
+          Contradicting -> die "repent: set one of PENANCE_PACKAGE_SET and PENANCE_PACKAGE_SET_OUT, not both"
       ghcPkg <-
         case stateGhcPkg state of
           Just path -> pure path
           Nothing -> findExecutable "ghc-pkg" >>= maybe (die "repent: cannot find ghc-pkg in PATH") pure
       compiler <- maybe (inferCompiler ghcPkg) pure (stateCompiler state)
-      case constraintSet of
-        Just value ->
-          unless (packageSetCompiler value == compiler) $
-            die
-              ( "repent: package-set compiler mismatch: expected "
-                  ++ renderCompilerId (packageSetCompiler value)
-                  ++ ", got "
-                  ++ renderCompilerId compiler
-              )
-        Nothing -> pure ()
-      case (stateStackage state, constraintSet) of
-        (Just requested, Just existing) ->
-          unless (packageSetStackage existing == Just requested) $
-            die "repent: --stackage does not match the existing package set"
-        _ -> pure ()
+      forM_ (limiting sharing) $ \packageSet -> do
+        unless (packageSetCompiler packageSet == compiler) . die $
+          "repent: package-set compiler mismatch: expected " ++ renderCompilerId (packageSetCompiler packageSet) ++ ", got " ++ renderCompilerId compiler
+        unless (isNothing (stateStackage state) || packageSetStackage packageSet == stateStackage state) $
+          die "repent: --stackage does not match the existing package set"
       let project = stateProject state
-          check = stateCheck state
-          output =
-            case stateOut state of
-              Just path -> Just path
-              Nothing
-                | check == Nothing -> Just (project </> "penance.lock")
-                | otherwise -> Nothing
+          -- Otherwise the caller says which files to read or write.
+          ownLock = isNothing (stateOut state) && isNothing (stateCheck state)
+          expressionsBeside file = Just (takeDirectory file </> "nix" </> "penance-hackage")
           hackageNixDir =
-            case stateHackageNixDir state of
-              Just path -> Just path
-              Nothing
-                | statePackageSet state /= Nothing -> Nothing
-              Nothing
-                | Just packageSetOut <- statePackageSetOut state ->
-                    Just (takeDirectory packageSetOut </> "nix" </> "penance-hackage")
-              Nothing
-                | stateOut state == Nothing && check == Nothing -> Just (project </> "nix" </> "penance-hackage")
-                | otherwise -> Nothing
+            case (stateHackageNixDir state, sharing) of
+              (Just path, _) -> Just path
+              (Nothing, Within _) -> Nothing
+              (Nothing, Extending path _ _) -> expressionsBeside path
+              (Nothing, NoPackageSet) -> if ownLock then expressionsBeside (project </> "penance.lock") else Nothing
+      settings <- readProject project
       indexState <-
-        case stateIndexState state of
-          Just value -> pure value
-          Nothing -> maybe (readProjectIndexState project) (pure . packageSetIndexState) constraintSet
+        case (stateIndexState state, limiting sharing, projectIndexState settings) of
+          (Just value, _, _) -> pure value
+          (_, Just packageSet, _) -> pure (packageSetIndexState packageSet)
+          (_, _, Just value) -> pure (IndexState value)
+          _ -> die ("repent: no index-state was provided; add `index-state:` to " ++ project </> "cabal.project" ++ " or set PENANCE_INDEX_STATE")
       -- A package set fixes its packages' dependencies, so patches cannot change them.
       patched <-
-        if statePackageSet state == Nothing && statePackageSetOut state == Nothing
+        if sharing == NoPackageSet
           then
             lookupEnv "PENANCE_PATCHED"
               >>= maybe (pure noPatchedPackages) (\path -> readPatchedPackages path >>= either (die . ("repent: " ++)) pure)
@@ -442,23 +431,21 @@ parseOptions args = do
         Options
           { optPatched = patched
           , optProject = project
+          , optSettings = settings
           , optCompiler = compiler
           , optGhcPkg = ghcPkg
           , optCabal = stateCabal state
           , optCabal2nix = stateCabal2nix state
           , optIndexState = indexState
           , optPlanJson = statePlanJson state
-          , optOut = output
-          , optCheck = check
+          , optOut = if ownLock then Just (project </> "penance.lock") else stateOut state
+          , optCheck = stateCheck state
           , optHackageNixDir = hackageNixDir
-          , optPackageSet = packageSet
-          , optPackageSetBase = packageSetBase
-          , optPackageSetOut = statePackageSetOut state
-          , optStackage = stateStackage state
+          , optSharing = sharing
           , optJobs = stateJobs state
           , optRefreshHackageNix = stateRefreshHackageNix state
           , -- Only for a project's own lock, not one written elsewhere.
-            optHie = stateHie state && stateOut state == Nothing && check == Nothing
+            optHie = stateHie state && ownLock
           }
 
 usage :: IO ()
@@ -600,5 +587,3 @@ readPackageSet nix path = do
         , errors
         ]
 
-trim :: String -> String
-trim = dropWhileEnd isSpace . dropWhile isSpace

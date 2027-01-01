@@ -2,17 +2,15 @@ module Penance.CabalLex
   ( LogicalLine (..)
   , collectContinuation
   , logicalLines
-  , sortNub
   , splitField
-  , splitSubstring
-  , stripComment
-  , trim
   , trimCommas
+  , withoutFields
   )
 where
 
-import Data.Char (isSpace)
-import Data.List (dropWhileEnd, intercalate, isPrefixOf, sort)
+import Data.Char (isSpace, toLower)
+import Data.List (intercalate, isPrefixOf)
+import Penance.List (trim)
 
 data LogicalLine = LogicalLine
   { logicalNumber :: Int
@@ -51,27 +49,26 @@ splitField context line =
 
 collectContinuation :: Int -> String -> [LogicalLine] -> (String, [LogicalLine])
 collectContinuation fieldIndent firstValue allLines =
-  let (continuation, remaining) = span ((> fieldIndent) . logicalIndent) allLines
+  let (continuation, remaining) = spanValue fieldIndent allLines
       values = filter (not . null) (trim firstValue : map (trim . logicalText) continuation)
    in (intercalate "\n" values, remaining)
 
-splitSubstring :: String -> String -> Maybe (String, String)
-splitSubstring needle = go ""
-  where
-    go _ [] = Nothing
-    go prefix value@(ch : rest)
-      | needle `isPrefixOf` value = Just (reverse prefix, drop (length needle) value)
-      | otherwise = go (ch : prefix) rest
+-- | The lines after that of a field which still belong to its value.
+spanValue :: Int -> [LogicalLine] -> ([LogicalLine], [LogicalLine])
+spanValue fieldIndent = span ((> fieldIndent) . logicalIndent)
 
-trim :: String -> String
-trim = dropWhileEnd isSpace . dropWhile isSpace
+-- | The text without the top-level fields of these names.
+withoutFields :: [String] -> String -> String
+withoutFields names text =
+  unlines [line | (number, line) <- zip [1 ..] (lines text), number `notElem` dropped (logicalLines text)]
+  where
+    dropped [] = []
+    dropped (line : rest)
+      | logicalIndent line == 0
+      , Right (name, _) <- splitField "" line
+      , map toLower name `elem` names =
+          let (value, remaining) = spanValue 0 rest in map logicalNumber (line : value) ++ dropped remaining
+      | otherwise = dropped rest
 
 trimCommas :: String -> String
 trimCommas = dropWhile (== ',') . reverse . dropWhile (== ',') . reverse
-
-sortNub :: Ord a => [a] -> [a]
-sortNub = foldr insert [] . sort
-  where
-    insert value values@(first : _)
-      | value == first = values
-    insert value values = value : values

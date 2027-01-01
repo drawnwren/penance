@@ -9,13 +9,12 @@ module Penance.Repent.Recipe
 where
 
 import Data.List (sortOn)
-import Distribution.Parsec (Parsec, simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Penance.Blake3 (hashHex)
 import Penance.BoundRelaxation (RelaxedBound (..))
 import Penance.Json (Json)
 import qualified Penance.Json as Json
-import Penance.Json.Decode (Fields, asObject, optionalArray, rejectUnknown, requiredArray, requiredString)
+import Penance.Json.Decode (Fields, asObject, optionalArray, rejectUnknown, requiredArray, requiredParsed)
 
 -- | Hashes the flags alone when nothing is relaxed, so those recipes keep the
 -- names they had before relaxations existed.
@@ -50,16 +49,11 @@ decodeRelaxedBounds = optionalArray "relaxedBounds" $ \value -> do
   fields <- asObject "relaxed bound" value
   rejectUnknown "relaxed bound" ["dependency", "selectedVersion", "ranges"] fields
   RelaxedBound
-    <$> parsed "dependency" fields
-    <*> parsed "selectedVersion" fields
+    <$> requiredParsed "dependency" fields
+    <*> requiredParsed "selectedVersion" fields
     <*> requiredArray "ranges" decodeRange fields
   where
     decodeRange value = do
       fields <- asObject "relaxed range" value
       rejectUnknown "relaxed range" ["original", "relaxed"] fields
-      (,) <$> parsed "original" fields <*> parsed "relaxed" fields
-
-parsed :: Parsec a => String -> Fields -> Either String a
-parsed name fields = do
-  value <- requiredString name fields
-  maybe (Left ("invalid " ++ name ++ " `" ++ value ++ "`")) Right (simpleParsec value)
+      (,) <$> requiredParsed "original" fields <*> requiredParsed "relaxed" fields

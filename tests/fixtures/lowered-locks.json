@@ -104,7 +104,7 @@
             "unitId": "c-sources-0.1.0.0-inplace-c-sources"
           },
           {
-            "cSources": [
+            "foreignSources": [
               "cbits/foreign_answer.c"
             ],
             "ccOptions": [

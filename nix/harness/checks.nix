@@ -44,17 +44,16 @@ forAllSystems (
         };
       };
     };
-    sharedPackageSetRawLock = builtins.fromJSON (
-      builtins.readFile ../../tests/fixtures/lock-external/penance.lock
-    );
-    sharedStateVarUnit = pkgs.lib.findFirst (
-      unit: unit.source == "hackage" && unit.name == "StateVar"
-    ) (throw "shared package-set fixture needs StateVar") sharedPackageSetRawLock.externalUnits;
-    nullMainLibraryLock = sharedPackageSetRawLock // {
-      externalUnits = map (
-        unit: if unit.unitId == sharedStateVarUnit.unitId then unit // { component = null; } else unit
-      ) sharedPackageSetRawLock.externalUnits;
-    };
+    inherit (import ./lock.nix { inherit (pkgs) lib; })
+      editHackageUnits
+      editUnits
+      readLock
+      unitNamed
+      ;
+    sharedPackageSetRawLock = readLock ../../tests/fixtures/lock-external;
+    sharedStateVarUnit = unitNamed "StateVar" sharedPackageSetRawLock;
+    editStateVar = editUnits (unit: unit.unitId == sharedStateVarUnit.unitId);
+    nullMainLibraryLock = editStateVar (_: { component = null; }) sharedPackageSetRawLock;
     nullMainLibraryProject = self.lib.${system}.penanceProject {
       src = ../../tests/fixtures;
       projectRoot = "lock-external";
@@ -72,16 +71,9 @@ forAllSystems (
     sharedPackageSetLock = sharedPackageSetRawLock // {
       packageSetHash = sharedPackageSet.__penance.hash;
       externalUnits =
-        map (
-          unit:
-          if unit.unitId == sharedStateVarUnit.unitId then
-            unit
-            // {
-              depends = unit.depends ++ [ sharedStateVarInternalUnit.unitId ];
-            }
-          else
-            unit
-        ) sharedPackageSetRawLock.externalUnits
+        (editStateVar (unit: {
+          depends = unit.depends ++ [ sharedStateVarInternalUnit.unitId ];
+        }) sharedPackageSetRawLock).externalUnits
         ++ [ sharedStateVarInternalUnit ];
     };
     sharedPackageSetProject = self.lib.${system}.penanceProject {
@@ -90,20 +82,11 @@ forAllSystems (
       packageSet = sharedPackageSet;
       lockOverride = sharedPackageSetLock;
     };
-    corruptedSharedPackageSetLock = sharedPackageSetLock // {
-      externalUnits = map (
-        unit:
-        if unit.source == "hackage" then
-          unit
-          // {
-            sdist = unit.sdist // {
-              sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-            };
-          }
-        else
-          unit
-      ) sharedPackageSetLock.externalUnits;
-    };
+    corruptedSharedPackageSetLock = editHackageUnits (unit: {
+      sdist = unit.sdist // {
+        sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+      };
+    }) sharedPackageSetLock;
     corruptedSharedPackageSetEvaluation =
       builtins.tryEval
         (self.lib.${system}.penanceProject {
@@ -112,14 +95,10 @@ forAllSystems (
           packageSet = sharedPackageSet;
           lockOverride = corruptedSharedPackageSetLock;
         }).packages.lock-external.components."exe:lock-external".drvPath;
-    sharedPackageSetUnitId =
-      (builtins.head (
-        builtins.filter (unit: unit.source == "hackage") sharedPackageSetLock.externalUnits
-      )).unitId;
     overriddenExternalPackage =
-      sharedPackageSetProject.packages.lock-external.externalPackages.${sharedPackageSetUnitId};
+      sharedPackageSetProject.packages.lock-external.externalPackages.${sharedStateVarUnit.unitId};
     overriddenExternalSlice =
-      sharedPackageSetProject.packages.lock-external.externalUnits.${sharedPackageSetUnitId};
+      sharedPackageSetProject.packages.lock-external.externalUnits.${sharedStateVarUnit.unitId};
     overriddenExternalInternalSlice =
       sharedPackageSetProject.packages.lock-external.externalUnits.${sharedStateVarInternalUnit.unitId};
   in
@@ -190,6 +169,29 @@ forAllSystems (
     repent-lock-proof = self.packages.${system}.repentBench;
     c-sources = self.packages.${system}.penanceCSources;
     dependency-inputs = self.packages.${system}.penanceDependencyInputs;
+    same-as-cabal = import ./same-as-cabal.nix {
+      mode = "component";
+      inherit pkgs;
+      inherit (pkgs) lib;
+      penanceLib = self.lib.${system};
+    };
+    interface-closure = import ./interface-closure.nix {
+      inherit pkgs;
+      inherit (pkgs) lib;
+      penanceLib = self.lib.${system};
+    };
+    # Only the component that uses the field is refused.
+    unsupported-field =
+      let
+        inherit
+          ((self.lib.${system}.penanceProject { src = ../../tests/fixtures/unsupported-field; })
+            .packages.unsupported-field
+          )
+          components
+          ;
+      in
+      assert !(builtins.tryEval components."test:unsupported-field-test".drvPath).success;
+      components."exe:unsupported-field";
     external-null-main-library =
       pkgs.runCommand "penance-external-null-main-library-proof"
         {
@@ -228,6 +230,7 @@ forAllSystems (
       penanceLib = self.lib.${system};
       lockFile = "penance-9.14.lock";
     };
+    backpack-instances = self.packages.${system}.penanceBackpackInstances;
     backpack-layers = self.packages.${system}.penanceBackpackLayers;
     features-9_14 = self.packages.${system}.penanceGhc914;
     custom-setup = self.packages.${system}.penanceCustomSetup;
@@ -366,27 +369,49 @@ forAllSystems (
             ${../../tests/bench/vs-haskell-nix/project/penance-bench.cabal} \
             "$out"
         '';
-    architecture-suite-static =
-      pkgs.runCommand "penance-architecture-suite-static"
-        {
-          nativeBuildInputs = [
-            pkgs.jq
-          ];
-        }
-        ''
-          ${self.packages.${system}.plannerBin}/bin/penance-architecture-bench \
-            --matrix ${../../tests/architecture/phase-matrix.json} \
-            --list >/dev/null
-          jq -e '
-            .schema == "penance/architecture-phase-matrix/1"
-            and (.phases | length) >= 8
-            and all(.phases[]; has("id") and has("milestone") and has("status") and has("required"))
-            and all(.phases[]; .status == "comparison")
-            and all(.phases[]; (.penanceAttr != null and .haskellNixAttr != null))
-            and all(.phases[]; [(.comparison // ""), (.penanceAttr // ""), (.haskellNixAttr // "")] | join(" ") | test("(?i)(proxy|placeholder|planned|surface)") | not)
-          ' ${../../tests/architecture/phase-matrix.json} >/dev/null
-          touch "$out"
-        '';
+    # Each benchmark program can read its matrix, and all targets in it exist.
+    benchmark-matrices =
+      let
+        inherit (pkgs) lib;
+        read = name: lib.importJSON (../../tests/architecture + "/${name}.json");
+        inherit (read "phase-matrix") phases;
+        rows = phases ++ (read "functionality-gap-matrix").phases;
+        inherit (read "rebuild-scenarios") scenarios;
+        targets =
+          lib.catAttrs "penanceAttr" rows
+          ++ lib.catAttrs "haskellNixAttr" rows
+          ++ lib.concatMap (
+            scenario: [ scenario.attr ] ++ lib.optional (scenario.mode == "module") "${scenario.attr}Planner"
+          ) scenarios;
+        missing = builtins.filter (target: !(self.packages.${system} ? ${target})) targets;
+        ids = map (row: row.id) (rows ++ scenarios);
+      in
+      assert lib.assertMsg (missing == [ ]) "no packages for the benchmark targets: ${toString missing}";
+      assert lib.assertMsg (lib.allUnique ids) "two benchmark rows have the same id";
+      assert lib.assertMsg (lib.all (
+        phase: phase.status == "comparison"
+      ) phases) "phase-matrix.json is for comparisons only";
+      pkgs.runCommand "penance-benchmark-matrices" { } ''
+        programs=${self.packages.${system}.plannerBin}/bin
+        for matrix in phase-matrix functionality-gap-matrix; do
+          "$programs/penance-architecture-bench" --list \
+            --matrix ${../../tests/architecture}/"$matrix.json" > /dev/null
+        done
+        "$programs/penance-rebuild-bench" --list \
+          --scenarios ${../../tests/architecture/rebuild-scenarios.json} > /dev/null
+
+        # A proof that nothing builds proves nothing.
+        for package in ${
+          toString (lib.subtractLists targets (builtins.attrNames self.packages.${system}))
+        }; do
+          if ! grep -rqw "$package" ${./checks.nix} ${./apps.nix} ${../../scripts} ${../../flake.nix}; then
+            echo "no check, benchmark or script builds the package $package" >&2
+            exit 1
+          fi
+        done
+
+        touch "$out"
+      '';
     # The workflow suite itself needs real builds; this keeps its script and its
     # generated project honest on every CI run.
     workflow-bench-static =
@@ -400,7 +425,7 @@ forAllSystems (
           ];
         }
         ''
-          shellcheck ${../../scripts/bench-workflows.sh}
+          shellcheck -x ${../../scripts}/*.sh
           bash ${../../scripts/bench-workflows.sh} --list >/dev/null
 
           runghc ${../../tests/bench/workflows/Generate.hs} generated
@@ -411,99 +436,6 @@ forAllSystems (
             "$(find ${../../tests/bench/workflows/project} -name '*.hs' | wc -l)"
           jq -e '[.externalUnits[] | select(.source == "hackage")] | length >= 50' \
             ${../../tests/bench/workflows/project/penance.lock} >/dev/null
-          touch "$out"
-        '';
-    haskell-nix-baseline-static =
-      pkgs.runCommand "penance-haskell-nix-baseline-static"
-        {
-          nativeBuildInputs = [
-            pkgs.jq
-          ];
-        }
-        ''
-          ${self.packages.${system}.plannerBin}/bin/penance-architecture-bench \
-            --matrix ${../../tests/architecture/haskell-nix-baseline-matrix.json} \
-            --list >/dev/null
-          jq -e --argjson expected '[
-            "HN-backpack-build",
-            "HN-cabal-project-plan",
-            "HN-component-builds",
-            "HN-hackage-package-set",
-            "HN-materialization-cache",
-            "HN-project-cross",
-            "HN-project-variants-overrides",
-            "HN-shell-for",
-            "HN-stackage-snapshot",
-            "HN-tests-benches-checks"
-          ]' '
-            .schema == "penance/architecture-phase-matrix/1"
-            and (.phases | length) == ($expected | length)
-            and ([.phases[].id] | sort) == ($expected | sort)
-            and all(.phases[]; has("id") and has("milestone") and has("status") and has("required"))
-            and all(.phases[]; .status == "comparison")
-            and all(.phases[]; (.penanceAttr != null and .haskellNixAttr != null))
-            and all(.phases[]; [(.comparison // ""), (.penanceAttr // ""), (.haskellNixAttr // ""), (.failure // "")] | join(" ") | test("(?i)(proxy|placeholder|planned)") | not)
-          ' ${../../tests/architecture/haskell-nix-baseline-matrix.json} >/dev/null
-          touch "$out"
-        '';
-    architecture-functionality-static =
-      pkgs.runCommand "penance-architecture-functionality-static"
-        {
-          nativeBuildInputs = [
-            pkgs.jq
-          ];
-        }
-        ''
-          ${self.packages.${system}.plannerBin}/bin/penance-architecture-bench \
-            --matrix ${../../tests/architecture/functionality-gap-matrix.json} \
-            --list >/dev/null
-          jq -e --argjson expected '[
-            "C9-clean-store-cold-bench",
-            "C9-kill-switch-matrix",
-            "C9-nix-version-canary",
-            "CORPUS-hackage-stackage",
-            "M0-ca-cutoff-toy-remote",
-            "M1-backpack-unit-id-substitution",
-            "M1-lock-cross-machine-determinism",
-            "M1-target-flag-divergence",
-            "M2-dev-shell-zero-external-builds",
-            "M2-lowerer-equality",
-            "M3-cachix-realisation-anchor",
-            "M4-dynamic-derivation-emission",
-            "M4-generated-modules",
-            "M4-granularity-equivalence",
-            "M4-hs-boot-th-classification",
-            "M4-hs-boot-th-proof",
-            "M4-module-cutoff-30",
-            "M4-module-dependencies",
-            "M5-backpack-dev-projection",
-            "M5-backpack-rebuild-matrix",
-            "M6-cross-cuda-hil",
-            "M7-msc-verify-corruption",
-            "M7-msc-vm-install",
-            "M7-warp-production-guard",
-            "M7-warp-vm-deploy-reconcile",
-            "PERF-noop-rebuild",
-            "PERF-threshold-gates"
-          ]' '
-            .schema == "penance/architecture-phase-matrix/1"
-            and (.phases | length) == ($expected | length)
-            and ([.phases[].id] | sort) == ($expected | sort)
-            and all(.phases[]; has("id") and has("milestone") and has("status") and has("required"))
-            and all(.phases[]; .required == true)
-            and ([.phases[] | select(.status == "comparison").id] | sort) == ["M4-hs-boot-th-classification", "M4-module-cutoff-30"]
-            and ([.phases[] | select(.status == "proof").id] | sort) == ["M1-backpack-unit-id-substitution", "M2-lowerer-equality", "M4-dynamic-derivation-emission", "M4-generated-modules", "M4-granularity-equivalence", "M4-hs-boot-th-proof", "M4-module-dependencies", "M5-backpack-dev-projection", "M5-backpack-rebuild-matrix"]
-            and all(.phases[]; .status == "failing" or .status == "proof" or .status == "comparison")
-            and all(.phases[];
-              if .status == "failing" then
-                (.penanceAttr == null and .haskellNixAttr == null and (.failure | type == "string") and (.failure | length > 0))
-              elif .status == "proof" then
-                (.penanceAttr != null and .haskellNixAttr == null and .failure == null)
-              else
-                (.penanceAttr != null and .haskellNixAttr != null and .failure == null)
-              end)
-            and (([.description // ""] + [.phases[] | [(.id // ""), (.title // ""), (.comparison // ""), (.failure // ""), (.notes // "")] | join(" ")] | join(" ")) | test("(?i)(proxy|placeholder|planned|hardening)") | not)
-          ' ${../../tests/architecture/functionality-gap-matrix.json} >/dev/null
           touch "$out"
         '';
     nix-format =

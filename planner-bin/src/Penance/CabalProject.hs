@@ -6,144 +6,88 @@ module Penance.CabalProject
 where
 
 import Data.Char (isAlphaNum, toLower)
-import Data.List (sort)
 import Penance.BoundRelaxation (AllowNewer, parseAllowNewer)
 import Penance.CabalLex
   ( LogicalLine (..)
   , collectContinuation
   , logicalLines
-  , sortNub
   , splitField
-  , trim
   , trimCommas
   )
+import Penance.List (sortNub, trim)
 
+-- | The settings of a `cabal.project` that Penance has to know.
 data CabalProject = CabalProject
   { projectPackages :: [FilePath]
   , projectOptionalPackages :: [FilePath]
-  , projectSourceRepos :: [[(String, String)]]
   , projectIndexState :: Maybe String
   , projectConstraints :: [String]
   , projectAllowNewer :: [AllowNewer]
+  , -- | Settings that change what Cabal builds, and that Penance does not apply.
+    projectNotApplied :: [String]
   }
   deriving (Eq, Show)
 
 parseCabalProject :: String -> Either String CabalProject
-parseCabalProject text = go (logicalLines text) [] [] [] Nothing [] []
+parseCabalProject = fmap normal . go (CabalProject [] [] Nothing [] [] []) . logicalLines
   where
-    go [] packages optionalPackages repos indexState constraints allowNewer =
-      Right
-        CabalProject
-          { projectPackages = sortNub packages
-          , projectOptionalPackages = sortNub optionalPackages
-          , projectSourceRepos = sort repos
-          , projectIndexState = indexState
-          , projectConstraints = sortNub constraints
-          , projectAllowNewer = sortNub allowNewer
-          }
-    go (line : rest) packages optionalPackages repos indexState constraints allowNewer
-      | logicalIndent line /= 0 = malformed line
-      | map toLower (logicalText line) == "source-repository-package" = do
-          (repo, remaining) <- parseSourceRepo rest []
-          go remaining packages optionalPackages (sort repo : repos) indexState constraints allowNewer
-      | isIgnoredStanza (logicalText line) =
-          go (dropWhile ((> 0) . logicalIndent) rest) packages optionalPackages repos indexState constraints allowNewer
+    normal project =
+      project
+        { projectPackages = sortNub (projectPackages project)
+        , projectOptionalPackages = sortNub (projectOptionalPackages project)
+        , projectConstraints = sortNub (projectConstraints project)
+        , projectAllowNewer = sortNub (projectAllowNewer project)
+        , projectNotApplied = sortNub (projectNotApplied project)
+        }
+    go project [] = Right project
+    go project (line : rest)
+      | logicalIndent line /= 0 = Left (atLine line ++ "expected `key: value`, got `" ++ logicalText line ++ "`")
+      | Just ignored <- sectionSettings (logicalText line) =
+          let (body, remaining) = span ((> 0) . logicalIndent) rest
+           in go project {projectNotApplied = concatMap ignored (fieldsOf body) ++ projectNotApplied project} remaining
       | otherwise = do
-          (field, firstValue) <- splitField "cabal.project" line
-          let normalizedField = map toLower field
-              (value, remaining) = collectContinuation (logicalIndent line) firstValue rest
-          case normalizedField of
-            "packages" ->
-              go
-                remaining
-                (splitPackageWords value ++ packages)
-                optionalPackages
-                repos
-                indexState
-                constraints
-                allowNewer
-            "optional-packages" ->
-              go
-                remaining
-                packages
-                (splitPackageWords value ++ optionalPackages)
-                repos
-                indexState
-                constraints
-                allowNewer
-            "index-state" ->
-              go remaining packages optionalPackages repos (Just (trim value)) constraints allowNewer
-            "constraints" ->
-              go
-                remaining
-                packages
-                optionalPackages
-                repos
-                indexState
-                (splitConstraintValues value ++ constraints)
-                allowNewer
-            "allow-newer" -> do
-              entries <- traverse (relaxation (line : rest)) (relaxationValues value)
-              go remaining packages optionalPackages repos indexState constraints (entries ++ allowNewer)
-            "allow-older"
-              | null (relaxationValues value) ->
-                  go remaining packages optionalPackages repos indexState constraints allowNewer
-              | otherwise ->
-                  Left (atLine line ++ "allow-older is not supported; locked builds keep lower bounds")
-            _
-              | normalizedField `elem` ignoredProjectFields ->
-                  go remaining packages optionalPackages repos indexState constraints allowNewer
-              | otherwise ->
-                  Left
-                    ( "cabal.project line "
-                        ++ show (logicalNumber line)
-                        ++ ": unsupported construct `"
-                        ++ field
-                        ++ "`"
-                    )
-      where
-        malformed bad =
-          Left
-            ( "cabal.project line "
-                ++ show (logicalNumber bad)
-                ++ ": expected `key: value`, got `"
-                ++ logicalText bad
-                ++ "`"
-            )
+          (name, firstValue) <- splitField "cabal.project" line
+          let (value, remaining) = collectContinuation (logicalIndent line) firstValue rest
+          changed <- setField line rest project (map toLower name) value
+          go changed remaining
 
-    parseSourceRepo allLines fields =
-      case allLines of
-        [] -> Right (fields, [])
-        line : rest
-          | logicalIndent line == 0 -> Right (fields, allLines)
-          | otherwise -> do
-              (field, firstValue) <- splitField "cabal.project" line
-              let (value, remaining) = collectContinuation (logicalIndent line) firstValue rest
-              parseSourceRepo remaining (insertField (map toLower field) value fields)
+    setField line rest project name value =
+      case name of
+        "packages" -> Right project {projectPackages = splitPackageWords value ++ projectPackages project}
+        "optional-packages" -> Right project {projectOptionalPackages = splitPackageWords value ++ projectOptionalPackages project}
+        "index-state" -> Right project {projectIndexState = Just value}
+        "constraints" -> Right project {projectConstraints = splitConstraintValues value ++ projectConstraints project}
+        "allow-newer" -> do
+          entries <- traverse (relaxation (line : rest)) (relaxationValues value)
+          Right project {projectAllowNewer = entries ++ projectAllowNewer project}
+        "allow-older"
+          | null (relaxationValues value) -> Right project
+          | otherwise -> Left (atLine line ++ "allow-older is not supported; locked builds keep lower bounds")
+        "optimization" -> Right project {projectNotApplied = name : projectNotApplied project}
+        _
+          -- Penance decides these itself, or they only tell Cabal how to work.
+          | name `elem` ["with-compiler", "remote-repo-cache", "jobs", "tests", "benchmarks"] -> Right project
+          | otherwise -> Left (atLine line ++ "unsupported construct `" ++ name ++ "`")
 
-ignoredProjectFields :: [String]
-ignoredProjectFields =
-  [ "with-compiler"
-  , "repository"
-  , "remote-repo-cache"
-  , "jobs"
-  , "package"
-  , "program-options"
-  , "optimization"
-  , "tests"
-  , "benchmarks"
-  ]
+    -- The names of the fields in a section.
+    fieldsOf [] = []
+    fieldsOf (line : rest) =
+      map toLower (trim (takeWhile (/= ':') (logicalText line)))
+        : fieldsOf (dropWhile ((> logicalIndent line) . logicalIndent) rest)
 
--- | Sections such as @package foo@ have no colon. Cabal applies them while
--- solving; none of their fields affect the project inventory.
-isIgnoredStanza :: String -> Bool
-isIgnoredStanza text =
+-- | For a section such as @package foo@, which has no colon: the settings in it
+-- that Penance does not apply, for each of its fields.
+sectionSettings :: String -> Maybe (String -> [String])
+sectionSettings text =
   case words (map toLower text) of
-    ["package", name] -> ':' `notElem` name
-    ["repository", name] -> ':' `notElem` name
-    ["program-options"] -> True
-    ["program-locations"] -> True
-    _ -> False
+    -- The solver reads the flags.
+    ["package", name] | ':' `notElem` name -> Just (\field -> [field ++ " of package " ++ name | field /= "flags"])
+    ["repository", name] | ':' `notElem` name -> Just (const [])
+    -- A plan with a package from there is an error of its own.
+    ["source-repository-package"] -> Just (const [])
+    ["program-options"] -> Just (: [])
+    ["program-locations"] -> Just (const [])
+    _ -> Nothing
 
 -- | Cabal's @none@ is the default, so it adds no entries.
 relaxationValues :: String -> [String]
@@ -202,6 +146,3 @@ qualifyConstraintForAllScopes constraint =
   where
     -- Operators may follow the name directly, as in `text==2.1.2`.
     isSubjectChar character = isAlphaNum character || character `elem` "-.:"
-
-insertField :: String -> String -> [(String, String)] -> [(String, String)]
-insertField name value fields = (name, value) : filter ((/= name) . fst) fields

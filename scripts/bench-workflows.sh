@@ -324,7 +324,7 @@ done
 # median COLUMN SCENARIO BACKEND, over successful repeats only
 median() {
   awk -F '\t' -v c="$1" -v s="$2" -v b="$3" '$1 == s && $2 == b && $4 == "ok" { print $c }' "$metrics" |
-    sort -n | awk '{ v[NR] = $1 } END { if (NR) print v[int((NR + 1) / 2)]; else print "-" }'
+    sort -n | awk '{ v[NR] = $1 } END { if (NR) print int((v[int((NR + 1) / 2)] + v[int((NR + 2) / 2)]) / 2); else print "-" }'
 }
 
 summary="$out_dir/summary.md"

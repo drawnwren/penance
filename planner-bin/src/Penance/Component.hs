@@ -2,26 +2,34 @@
 -- it natively and the Nix evaluator runs it in Wasm, so it does no IO itself.
 module Penance.Component
   ( PackageLock (..)
-  , LockComponentName (..)
   , LockComponent (..)
+  , Scan (..)
+  , componentLabel
+  , libraryLabel
   , configurePackage
   , configureLibraries
   , parsePackage
   , componentsFromDescription
-  , classifyLockComponent
+  , moduleBase
+  , scanComponent
   , componentDependencies
+  , componentExtensions
+  , componentFlags
+  , componentForeignSources
+  , componentLanguage
+  , componentSourceDirs
   , componentToolDependencies
+  , unsupportedFields
   )
 where
 
 import qualified Data.ByteString as BS
-import qualified Data.ByteString.Char8 as Char8
 import Data.Foldable (toList)
 import Data.List (intercalate, nub, sort)
 import qualified Data.Map.Lazy as Map
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, maybeToList)
 import qualified Distribution.Compat.NonEmptySet as NonEmptySet
-import Distribution.Compiler (AbiTag (NoAbiTag), unknownCompilerInfo)
+import Distribution.Compiler (AbiTag (NoAbiTag), CompilerFlavor (GHC), unknownCompilerInfo)
 import Distribution.Parsec.Error (showPError)
 import Distribution.Fields.ParseResult (runParseResult)
 import Distribution.PackageDescription
@@ -30,53 +38,73 @@ import Distribution.PackageDescription
   , BuildInfo (..)
   , Dependency (..)
   , Executable (..)
-  , ForeignLib (..)
   , GenericPackageDescription
   , Library (..)
   , PackageDescription (..)
   , TestSuite (..)
   , TestSuiteInterface (..)
+  , hcOptions
+  , hcSharedOptions
   , mkFlagAssignment
   , mkFlagName
+  , pkgBuildableComponents
+  , usedExtensions
   )
 import Distribution.PackageDescription.Configuration (finalizePD)
 import Distribution.PackageDescription.Parsec (parseGenericPackageDescription)
 import Distribution.Parsec (simpleParsec)
 import Distribution.Pretty (prettyShow)
 import Distribution.System (Platform)
+import Distribution.Types.Component (Component (..), componentBuildInfo, componentName)
+import Distribution.Types.ComponentName (ComponentName (..))
 import Distribution.Types.ComponentRequestedSpec (ComponentRequestedSpec (..))
-import Distribution.Types.LibraryName (LibraryName (..))
-import Penance.ModulePlan (hasAnnPragma, languagePragmas, needsDbFullFor)
+import Distribution.Types.LibraryName (LibraryName)
+import Penance.CompileTime (extensionsOf, runsCode, sourcePragmas)
+import Penance.List (replace)
 import Penance.Splices (SourceModule (..))
 import Penance.Types (CompilerId, ComponentKind (..), renderCompilerId)
 import System.FilePath (takeExtension, (</>))
 
-data PackageLock = PackageLock
+-- | A local package. It is a @PackageLock ()@ as the `.cabal` file
+-- declares it, and a @PackageLock Scan@ once the sources are read.
+data PackageLock scan = PackageLock
   { lockPackagePath :: FilePath
   , lockCabalFile :: FilePath
   , lockDescription :: PackageDescription
-  , lockComponents :: [LockComponent]
+  , lockComponents :: [LockComponent scan]
   }
 
-newtype LockComponentName = LockComponentName {renderLockComponentName :: String}
-  deriving (Eq, Ord, Show)
-
-data LockComponent = LockComponent
-  { lockComponentName :: LockComponentName
+data LockComponent scan = LockComponent
+  { lockComponentName :: ComponentName
   , lockComponentKind :: ComponentKind
   , lockComponentBuildInfo :: BuildInfo
-  , lockComponentModules :: [String]
+  , -- | The modules it lists, without that of its main file.
+    lockComponentModules :: [String]
   , lockComponentSignatures :: [String]
   , lockComponentMain :: Maybe FilePath
-  , lockComponentNeedsFullDb :: Bool
+  , lockComponentScan :: scan
+  }
+
+-- | What a component's source directories contain.
+data Scan = Scan
+  { -- | Whether GHC runs code of other modules while it compiles the component.
+    scanRunsCode :: Bool
   , -- | Modules without a Haskell source, each with the file below the package
     -- that a preprocessor makes it from.
-    lockComponentGenerated :: [(String, FilePath)]
+    scanGenerated :: [(String, FilePath)]
   , -- | Modules for which there is no file at all.
-    lockComponentMissing :: [String]
+    scanMissing :: [String]
   , -- | The modules with a source.
-    lockComponentSources :: Map.Map String SourceModule
+    scanSources :: Map.Map String SourceModule
   }
+
+-- | `lib`, `exe:NAME` and so on, as in `plan.json`, the lock and on Cabal's
+-- command line.
+componentLabel :: LockComponent scan -> String
+componentLabel = prettyShow . lockComponentName
+
+libraryLabel :: LibraryName -> String
+libraryLabel = prettyShow . CLibName
 
 -- | Parse a package and resolve its conditionals exactly as the solver did: with
 -- its flag assignment, platform, and compiler.
@@ -107,7 +135,7 @@ parsePackage cabalBytes =
 
 -- | Cabal merges `pkg` and `pkg:sublib` into one dependency; the lock names
 -- each library on its own.
-componentDependencies :: LockComponent -> [String]
+componentDependencies :: LockComponent scan -> [String]
 componentDependencies component =
   sort
     [ prettyShow (Dependency name range (NonEmptySet.singleton library'))
@@ -115,187 +143,119 @@ componentDependencies component =
     , library' <- NonEmptySet.toList libraries
     ]
 
-componentToolDependencies :: LockComponent -> [String]
+componentToolDependencies :: LockComponent scan -> [String]
 componentToolDependencies component =
   sort (map prettyShow (buildTools info) ++ map prettyShow (buildToolDepends info))
   where
     info = lockComponentBuildInfo component
 
-componentsFromDescription :: PackageDescription -> [LockComponent]
-componentsFromDescription desc =
-  -- The plan has no units for components that are not buildable.
-  filter (buildable . lockComponentBuildInfo) $
-    maybe [] (\lib -> [libraryComponent (LockComponentName "lib") lib]) (library desc)
-      ++ map subLibraryComponent (subLibraries desc)
-      ++ map foreignLibraryComponent (foreignLibs desc)
-      ++ map executableComponent (executables desc)
-      ++ map testSuiteComponent (testSuites desc)
-      ++ map benchmarkComponent (benchmarks desc)
+-- | The plan has no units for components that are not buildable.
+componentsFromDescription :: PackageDescription -> [LockComponent ()]
+componentsFromDescription = map declared . pkgBuildableComponents
+  where
+    declared component =
+      let info = componentBuildInfo component
+          base kind = LockComponent (componentName component) kind info (map prettyShow (otherModules info)) [] Nothing ()
+       in case component of
+            CLib library' ->
+              (base LibraryKind)
+                { lockComponentModules = map prettyShow (exposedModules library' ++ otherModules info)
+                , lockComponentSignatures = map prettyShow (signatures library')
+                }
+            CFLib _ -> base ForeignLibraryKind
+            CExe executable -> (base ExecutableKind) {lockComponentMain = Just (modulePath executable)}
+            CTest suite -> (base TestSuiteKind) {lockComponentMain = testSuiteMain suite}
+            CBench bench -> (base BenchmarkKind) {lockComponentMain = benchmarkMain bench}
+    testSuiteMain suite =
+      case testInterface suite of
+        TestSuiteExeV10 _ path -> Just path
+        TestSuiteLibV09 _ module' -> Just (moduleBase (prettyShow module') ++ ".hs")
+        TestSuiteUnsupported _ -> Nothing
+    benchmarkMain bench =
+      case benchmarkInterface bench of
+        BenchmarkExeV10 _ path -> Just path
+        BenchmarkUnsupported _ -> Nothing
 
-libraryComponent :: LockComponentName -> Library -> LockComponent
-libraryComponent name lib =
-  let buildInfo' = libBuildInfo lib
-   in LockComponent
-        { lockComponentName = name
-        , lockComponentKind = LibraryKind
-        , lockComponentBuildInfo = buildInfo'
-        , lockComponentModules = map prettyShow (exposedModules lib ++ otherModules buildInfo')
-        , lockComponentSignatures = map prettyShow (signatures lib)
-        , lockComponentMain = Nothing
-        , lockComponentNeedsFullDb = False
-        , lockComponentGenerated = []
-        , lockComponentMissing = []
-        , lockComponentSources = Map.empty
-        }
+-- | @A.B.C@ as the path @A/B/C@.
+moduleBase :: String -> FilePath
+moduleBase = replace "." "/"
 
-subLibraryComponent :: Library -> LockComponent
-subLibraryComponent lib = libraryComponent (libraryComponentName (libName lib)) lib
+-- | Where to look for modules. The first directory that has one wins, so the
+-- order matters.
+componentSourceDirs :: BuildInfo -> [FilePath]
+componentSourceDirs info = if null (hsSourceDirs info) then ["."] else map prettyShow (hsSourceDirs info)
 
-foreignLibraryComponent :: ForeignLib -> LockComponent
-foreignLibraryComponent flib =
-  let buildInfo' = foreignLibBuildInfo flib
-   in LockComponent
-        { lockComponentName = LockComponentName ("flib:" ++ prettyShow (foreignLibName flib))
-        , lockComponentKind = ForeignLibraryKind
-        , lockComponentBuildInfo = buildInfo'
-        , lockComponentModules = map prettyShow (otherModules buildInfo')
-        , lockComponentSignatures = []
-        , lockComponentMain = Nothing
-        , lockComponentNeedsFullDb = False
-        , lockComponentGenerated = []
-        , lockComponentMissing = []
-        , lockComponentSources = Map.empty
-        }
+componentLanguage :: BuildInfo -> String
+componentLanguage = maybe "Haskell98" prettyShow . defaultLanguage
 
-executableComponent :: Executable -> LockComponent
-executableComponent exe =
-  let buildInfo' = buildInfo exe
-   in LockComponent
-        { lockComponentName = LockComponentName ("exe:" ++ prettyShow (exeName exe))
-        , lockComponentKind = ExecutableKind
-        , lockComponentBuildInfo = buildInfo'
-        , lockComponentModules = modulePath exe : map prettyShow (otherModules buildInfo')
-        , lockComponentSignatures = []
-        , lockComponentMain = Just (modulePath exe)
-        , lockComponentNeedsFullDb = False
-        , lockComponentGenerated = []
-        , lockComponentMissing = []
-        , lockComponentSources = Map.empty
-        }
+-- | The extensions that Cabal turns on, those of the old `extensions` field first.
+-- GHC applies them in this order, and one can turn off what another turned on.
+componentExtensions :: BuildInfo -> [String]
+componentExtensions = map prettyShow . usedExtensions
 
-testSuiteComponent :: TestSuite -> LockComponent
-testSuiteComponent test =
-  let buildInfo' = testBuildInfo test
-      mainPath = testSuiteMainPath test
-   in LockComponent
-        { lockComponentName = LockComponentName ("test:" ++ prettyShow (testName test))
-        , lockComponentKind = TestSuiteKind
-        , lockComponentBuildInfo = buildInfo'
-        , lockComponentModules = maybe [] (: []) mainPath ++ map prettyShow (otherModules buildInfo')
-        , lockComponentSignatures = []
-        , lockComponentMain = mainPath
-        , lockComponentNeedsFullDb = False
-        , lockComponentGenerated = []
-        , lockComponentMissing = []
-        , lockComponentSources = Map.empty
-        }
+-- | What GHC is told about the language of a component's sources.
+componentFlags :: BuildInfo -> [String]
+componentFlags info = map ("-X" ++) (componentLanguage info : componentExtensions info) ++ hcOptions GHC info
 
-benchmarkComponent :: Benchmark -> LockComponent
-benchmarkComponent bench =
-  let buildInfo' = benchmarkBuildInfo bench
-      mainPath = benchmarkMainPath bench
-   in LockComponent
-        { lockComponentName = LockComponentName ("bench:" ++ prettyShow (benchmarkName bench))
-        , lockComponentKind = BenchmarkKind
-        , lockComponentBuildInfo = buildInfo'
-        , lockComponentModules = maybe [] (: []) mainPath ++ map prettyShow (otherModules buildInfo')
-        , lockComponentSignatures = []
-        , lockComponentMain = mainPath
-        , lockComponentNeedsFullDb = False
-        , lockComponentGenerated = []
-        , lockComponentMissing = []
-        , lockComponentSources = Map.empty
-        }
+-- | The sources that GHC passes to another compiler. It tells them apart by their
+-- file names.
+componentForeignSources :: BuildInfo -> [FilePath]
+componentForeignSources info =
+  cSources info ++ cxxSources info ++ asmSources info ++ cmmSources info
 
-libraryComponentName :: LibraryName -> LockComponentName
-libraryComponentName libraryName =
-  case libraryName of
-    LMainLibName -> LockComponentName "lib"
-    LSubLibName name -> LockComponentName ("lib:" ++ prettyShow name)
+-- | Fields that change what Cabal builds and that Penance cannot follow, each with
+-- a test for its use. `TestMain` accounts for all the others.
+unsupportedFields :: [(String, BuildInfo -> Bool)]
+unsupportedFields =
+  [ ("extra-bundled-libraries", not . null . extraBundledLibs)
+  , ("extra-dynamic-library-flavours", not . null . extraDynLibFlavours)
+  , ("extra-library-flavours", not . null . extraLibFlavours)
+  , ("ghc-shared-options", not . null . hcSharedOptions GHC)
+  , ("virtual-modules", not . null . virtualModules)
+  ]
 
-testSuiteMainPath :: TestSuite -> Maybe FilePath
-testSuiteMainPath test =
-  case testInterface test of
-    TestSuiteExeV10 _ path -> Just path
-    TestSuiteLibV09 _ moduleName -> Just (moduleNameToPath (prettyShow moduleName))
-    TestSuiteUnsupported _ -> Nothing
-
-benchmarkMainPath :: Benchmark -> Maybe FilePath
-benchmarkMainPath bench =
-  case benchmarkInterface bench of
-    BenchmarkExeV10 _ path -> Just path
-    BenchmarkUnsupported _ -> Nothing
-
-moduleNameToPath :: String -> FilePath
-moduleNameToPath = map (\ch -> if ch == '.' then '/' else ch) . (++ ".hs")
-
--- | Decide whether a component runs Template Haskell, and find the modules that
--- a preprocessor makes. The reader takes a path below the project root and
+-- | Read a component's sources: which modules there are, and which of them run
+-- code while they compile. The reader takes a path below the project root and
 -- yields nothing for a missing file.
-classifyLockComponent :: Monad m => (FilePath -> m (Maybe BS.ByteString)) -> FilePath -> LockComponent -> m LockComponent
-classifyLockComponent readSource packagePath component = do
-  found <- catMaybes <$> traverse findSource sources
+scanComponent :: Monad m => (FilePath -> m (Maybe BS.ByteString)) -> FilePath -> LockComponent () -> m (LockComponent Scan)
+scanComponent readSource packagePath component = do
+  found <- catMaybes <$> traverse findSource names
+  let sources = Map.fromList [(name, sourceModule path contents) | (name, path, contents) <- found]
   pure
     component
-      { lockComponentNeedsFullDb =
-          needsDbFullFor extensions False || or [sourceNeedsFullDb contents | (_, _, contents) <- found]
-      , lockComponentGenerated =
-          [(source, path) | (source, path, _) <- found, takeExtension path `elem` preprocessed]
-      , lockComponentMissing = [source | source <- sources, source `notElem` [name | (name, _, _) <- found]]
-      , lockComponentSources = Map.fromList [(name, sourceModule path contents) | (name, path, contents) <- found]
+      { lockComponentScan =
+          Scan
+            { scanRunsCode = runsCode flags mempty || any sourceSplices sources
+            , scanGenerated = [(name, path) | (name, path, _) <- found, takeExtension path `elem` preprocessed]
+            , scanMissing = filter (`Map.notMember` sources) names
+            , scanSources = sources
+            }
       }
   where
     info = lockComponentBuildInfo component
-    extensions = map prettyShow (defaultExtensions info)
-    sources = nub (lockComponentModules component ++ lockComponentSignatures component ++ maybe [] (: []) (lockComponentMain component))
-    sourceDirs = if null (hsSourceDirs info) then ["."] else map prettyShow (hsSourceDirs info)
+    flags = componentFlags info
+    names = nub (maybeToList (lockComponentMain component) ++ lockComponentModules component ++ lockComponentSignatures component)
     sourceModule path contents =
-      SourceModule
-        { sourcePath = path
-        , sourceBytes = contents
-        , sourceExtensions = extensions ++ languagePragmas (pragmaText contents)
-        , sourceSplices = needsDbFullFor extensions False || sourceNeedsFullDb contents
-        }
-    sourceNeedsFullDb contents =
-      let pragmas = pragmaText contents
-       in needsDbFullFor (languagePragmas pragmas) (hasAnnPragma pragmas)
-    findSource source =
+      let pragmas = sourcePragmas contents
+       in SourceModule
+            { sourcePath = path
+            , sourceBytes = contents
+            , sourceExtensions = extensionsOf flags pragmas
+            , sourceSplices = runsCode flags pragmas
+            }
+    findSource name =
       firstExisting
-        source
+        name
         [ below sourceDir (base ++ extension)
-        | (base, variants) <- sourceVariants source
-        , sourceDir <- sourceDirs
+        | (base, variants) <- sourceVariants name
+        , sourceDir <- componentSourceDirs info
         , extension <- variants
         ]
     firstExisting _ [] = pure Nothing
-    firstExisting source (path : rest) =
-      readSource (below packagePath path) >>= maybe (firstExisting source rest) (\contents -> pure (Just (source, path, contents)))
+    firstExisting name (path : rest) =
+      readSource (below packagePath path) >>= maybe (firstExisting name rest) (\contents -> pure (Just (name, path, contents)))
     below "." path = path
     below directory path = directory </> path
-
--- | Only the pragmas of a source file; scanning whole files as String is slow.
-pragmaText :: BS.ByteString -> String
-pragmaText source =
-  case BS.breakSubstring (Char8.pack "{-#") source of
-    (_, rest)
-      | BS.null rest -> ""
-      | otherwise ->
-          let (body, remaining) = BS.breakSubstring close rest
-           in if BS.null remaining
-                then ""
-                else Char8.unpack body ++ "#-}" ++ pragmaText (BS.drop (BS.length close) remaining)
-  where
-    close = Char8.pack "#-}"
 
 -- | Extensions to look for, in order. A preprocessor's input only counts if no
 -- source directory has a Haskell file.
@@ -305,7 +265,7 @@ sourceVariants source
   | otherwise = [(base, haskell), (base, preprocessed)]
   where
     haskell = [".hs", ".lhs", ".hsig"]
-    base = map (\ch -> if ch == '.' then '/' else ch) source
+    base = moduleBase source
 
 preprocessed :: [String]
 preprocessed = [".x", ".y", ".ly", ".hsc", ".chs"]

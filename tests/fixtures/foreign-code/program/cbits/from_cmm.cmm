@@ -1,0 +1,6 @@
+#include "Cmm.h"
+
+from_cmm(W_ value)
+{
+    return (value + 4);
+}

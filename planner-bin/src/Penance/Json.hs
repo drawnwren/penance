@@ -6,6 +6,7 @@ module Penance.Json
   , parseJson
   , renderPrettyJson
   , renderJson
+  , sortKeys
   , string
   , stringArray
   )
@@ -65,15 +66,23 @@ renderJson value =
   where
     renderField (name, fieldValue) = renderString name ++ ":" ++ renderJson fieldValue
 
+-- | The fields of every object in the order that Nix's `builtins.toJSON` has them.
+sortKeys :: Json -> Json
+sortKeys value =
+  case value of
+    JsonObject fields -> JsonObject (sortOn fst [(name, sortKeys fieldValue) | (name, fieldValue) <- fields])
+    JsonArray values -> JsonArray (map sortKeys values)
+    scalar -> scalar
+
 renderPrettyJson :: Json -> String
-renderPrettyJson = renderAt 0
+renderPrettyJson = renderAt 0 . sortKeys
   where
     renderAt indent value =
       case value of
         JsonObject [] -> "{}"
         JsonObject fields ->
           "{\n"
-            ++ joinWith ",\n" (map (renderField indent) (sortOn fst fields))
+            ++ joinWith ",\n" (map (renderField indent) fields)
             ++ "\n"
             ++ spaces indent
             ++ "}"

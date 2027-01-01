@@ -7,7 +7,8 @@
 }:
 let
   src = ../../tests/fixtures/patched-dependency;
-  lock = builtins.fromJSON (builtins.readFile (src + "/penance.lock"));
+  inherit (import ./lock.nix { inherit lib; }) readLock unitNamed;
+  lock = readLock src;
   patchWith =
     patches:
     { previous, ... }:
@@ -25,9 +26,9 @@ let
       }
       // arguments
     );
-  unitNamed = name: lib.findFirst (unit: unit.name == name) (throw "no ${name}") lock.externalUnits;
   recordsOf =
-    project: project.packages.patched-dependency.externalPackages.${(unitNamed "records-sop").unitId};
+    project:
+    project.packages.patched-dependency.externalPackages.${(unitNamed "records-sop" lock).unitId};
 
   project = projectWith { };
   # Another change to the `.cabal` file, which the lock does not know.
@@ -64,11 +65,9 @@ let
     src = vectorSource;
     hackageNix = vectorSource + "/nix/penance-hackage";
   };
-  vectorUnit =
-    lib.findFirst (unit: unit.name == "vector") (throw "no vector")
-      (builtins.fromJSON (builtins.readFile (vectorSource + "/penance.lock"))).externalUnits;
   vector =
-    (builtins.head (builtins.attrValues vectorProject.packages)).externalPackages.${vectorUnit.unitId};
+    (builtins.head (builtins.attrValues vectorProject.packages))
+    .externalPackages.${(unitNamed "vector" (readLock vectorSource)).unitId};
   removed =
     builtins.tryEval
       (recordsOf (projectWith {
@@ -80,8 +79,8 @@ assert
   !(builtins.any (dependency: (dependency.pname or null) == "tasty") vector.propagatedBuildInputs);
 pkgs.runCommand "penance-patched-dependency-proof"
   {
-    changed = pkgs.testers.testBuildFailure (recordsOf changedAgain);
-    unlocked = pkgs.testers.testBuildFailure (recordsOf stale);
+    changed = import ./build-failure.nix pkgs (recordsOf changedAgain);
+    unlocked = import ./build-failure.nix pkgs (recordsOf stale);
   }
   ''
     test "$(${

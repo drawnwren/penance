@@ -25,48 +25,25 @@ jobs:
         with:
           extra-conf: extra-experimental-features = wasm-builtin ca-derivations
       - uses: DeterminateSystems/flakehub-cache-action@main
-      - name: Static architecture and Haskell checks
+      - name: Every check of the flake
         shell: bash
         run: |
           exec > >(tee "$RUNNER_TEMP/checks.log") 2>&1
           system=$(nix eval --raw --impure --expr builtins.currentSystem)
+          skip='[]'
           # The committed locks and Wasm files were made on Linux, and other systems
           # do not reproduce them byte for byte.
-          linux_only=()
-          if [ "$RUNNER_OS" = Linux ]; then
-            linux_only=(
-              ".#checks.$system.repent-lock-proof"
-              ".#checks.$system.planner-wasm-provenance"
-            )
+          if [ "$RUNNER_OS" != Linux ]; then
+            skip='["planner-wasm-provenance", "repent-lock-proof"]'
           fi
-          nix build -L --keep-going \
-            ".#checks.$system.nix-format" \
-            ".#checks.$system.architecture-suite-static" \
-            ".#checks.$system.haskell-nix-baseline-static" \
-            ".#checks.$system.architecture-functionality-static" \
-            ".#checks.$system.workflow-bench-static" \
-            ".#checks.$system.penance-tests" \
-            ".#checks.$system.hackage-lock-resolution" \
-            ".#checks.$system.shared-package-set" \
-            ".#checks.$system.allow-newer" \
-            ".#checks.$system.patched-dependency" \
-            ".#checks.$system.incremental" \
-            ".#checks.$system.splice-depends" \
-            ".#checks.$system.backpack-layers" \
-            ".#checks.$system.generated-modules" \
-            ".#checks.$system.backpack-mixins" \
-            ".#checks.$system.backpack-projection" \
-            ".#checks.$system.hie" \
-            ".#checks.$system.foreign-library" \
-            ".#checks.$system.backpack-rebuild-matrix" \
-            ".#checks.$system.incremental-9_14" \
-            ".#checks.$system.splice-depends-9_14" \
-            ".#checks.$system.custom-setup" \
-            ".#checks.$system.features-9_14" \
-            ".#checks.$system.lowerer-wasm-provenance" \
-            "${linux_only[@]}"
-      # Job logs need a GitHub login; annotations do not.
-      - name: Report the Nix errors
+          checks=$(nix eval --json ".#checks.$system" --apply builtins.attrNames |
+            jq -r --argjson skip "$skip" --arg system "$system" '. - $skip | .[] | ".#checks.\($system)." + .')
+          test -n "$checks"
+          # shellcheck disable=SC2086 # One word for each check.
+          nix build -L --keep-going --no-link $checks
+      - &report
+        # Job logs need a GitHub login; annotations do not.
+        name: Report the Nix errors
         if: failure()
         shell: bash
         run: |
@@ -85,8 +62,29 @@ jobs:
           nix flake check path:./examples/multi-package \
             --override-input penance "path:$PWD" --no-build
 
-  dynamic-manual:
-    if: ${{ false }}
-    runs-on: [self-hosted, recursive-nix]
+  # Module mode needs Nix features that the other job leaves off, so that the checks
+  # there show what works without them.
+  module-mode:
+    runs-on: ubuntu-latest
     steps:
-      - run: echo "Manual tier for recursive-Nix and dynamic-derivation probes"
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@v3
+        with:
+          extra-conf: |
+            extra-experimental-features = wasm-builtin ca-derivations dynamic-derivations recursive-nix
+            extra-system-features = recursive-nix
+      - uses: DeterminateSystems/flakehub-cache-action@main
+      - name: Every proof in the functionality matrix
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/checks.log") 2>&1
+          # The emission proof fails if the planner is slow, which a shared runner is.
+          targets=$(jq -r '
+            [.phases[].penanceAttr // empty] - ["penanceDyndrvEmissionProof"] | .[] | ".#" + .
+          ' tests/architecture/functionality-gap-matrix.json)
+          test -n "$targets"
+          # shellcheck disable=SC2086 # One word for each target.
+          nix build -L --keep-going --no-link $targets
+      - *report
+      - name: Probe the Nix features
+        run: nix run .#bench-dynamic-probes

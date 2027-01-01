@@ -36,6 +36,7 @@ import GHC.Unit.Module.ModIface
   , mi_final_exts
   , mi_src_hash
   , mi_usages
+  , set_mi_extra_decls
   , set_mi_final_exts
   , set_mi_src_hash
   , set_mi_usages
@@ -145,8 +146,10 @@ readIfaceBody :: NameCache -> ReadBinHandle -> IO ModIface
 moduleAbiHash :: ModIface -> Fingerprint
 
 -- | Replace the interface hash, and drop what depends on the module's source
--- rather than on what importers see. GHC keeps the serialised bytes with an
--- interface and would write them back unchanged; both versions discard them.
+-- rather than on what importers see. That includes the Core of all bindings,
+-- which `-fwrite-if-simplified-core` adds for later builds of the same component.
+-- GHC keeps the serialised bytes with an interface and would write them back
+-- unchanged; both versions discard them.
 withInterfaceHash :: Options -> Fingerprint -> ModIface -> ModIface
 #if MIN_VERSION_ghc(9,14,0)
 emptyNameCache = newNameCache
@@ -165,7 +168,7 @@ withInterfaceHash _options interfaceHash iface =
     partial
     interfaceHash
     (mi_decls iface)
-    (mi_simplified_core iface)
+    Nothing
     (mi_abi_hashes iface)
     IfaceCache
       { mi_cache_decl_warn_fn = mi_decl_warn_fn iface
@@ -206,6 +209,7 @@ moduleAbiHash = mi_mod_hash . mi_final_exts
 
 withInterfaceHash options interfaceHash iface =
   set_mi_src_hash (moduleAbiHash iface)
+    . set_mi_extra_decls Nothing
     . set_mi_final_exts (mi_final_exts iface) {mi_iface_hash = interfaceHash}
     . set_mi_usages (filter (not . shouldDropUsage (optDroppedFilePrefixes options)) (mi_usages iface))
     $ iface
